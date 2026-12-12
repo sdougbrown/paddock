@@ -39,6 +39,7 @@ func TestBwrapReal(t *testing.T) {
 		Network:   plan.Network{Policy: "none"},
 		Env:       []plan.EnvVar{{Name: "TOKEN", Source: plan.SourceEnv, Ref: "BWRAP_REAL_TOKEN"}},
 		Claude: plan.ClaudePlan{
+			Enabled:         true,
 			ManagedSettings: []byte(`{"deny":true}`),
 			SeedFiles:       []string{seedFile},
 		},

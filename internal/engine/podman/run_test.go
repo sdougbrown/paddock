@@ -60,6 +60,9 @@ func TestRunPropagatesExitCodeAndArgv(t *testing.T) {
 		t.Fatalf("no podman run call logged: %q", calls())
 	}
 	join := strings.Join(run, " ")
+	if strings.Contains(join, ".claude") || strings.Contains(join, "-v : ") {
+		t.Errorf("unexpected transcript bind: %s", join)
+	}
 	for _, want := range []string{
 		"--cap-add NET_ADMIN", "--cap-add NET_RAW", "--cpus 2", "-m 512M",
 		"--init", "--name paddock-", "-w " + ws,

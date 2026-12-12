@@ -28,23 +28,12 @@ func StagedSeedDir(dirs RunDirs) string {
 	return filepath.Join(dirs.State, filepath.Base(initcfg.SeedDir))
 }
 
-// Stage performs the staging both engines share: it creates the run's
-// transcript directory (0700 — it holds agent sessions), builds the
-// passthrough environment from getenv, writes the managed settings beside
-// the config, copies the seed files, and builds the init config. home is
-// the host home the transcript dir lives under. cfgTranscriptDir is what
-// the config records for the transcript dir (validated with everything
-// else): the container engines set the writable dir itself, the bwrap
-// engine the projects symlink target (its parent). mounts feed the
-// config's mount list; engines that keep mounts out of the config pass
-// nil.
-func Stage(p *plan.Plan, u initcfg.User, getenv func(string) string, home, cfgTranscriptDir string, dirs RunDirs, mounts []GuestMount, verify bool) (Staged, error) {
-	tdir := TranscriptDir(home, p.Workdir)
-	// 0700: on a shared host the transcript dir holds agent sessions, and
-	// MkdirAll's mode applies to the ~/.claude and ~/.claude/projects it
-	// creates on the way down.
-	if err := os.MkdirAll(tdir, 0o700); err != nil {
-		return Staged{}, fmt.Errorf("transcript dir: %w", err)
+// Stage prepares the environment and init config, including any Claude files.
+func Stage(p *plan.Plan, u initcfg.User, getenv func(string) string, tdir string, dirs RunDirs, mounts []GuestMount, verify bool) (Staged, error) {
+	if tdir != "" {
+		if err := os.MkdirAll(tdir, 0o700); err != nil {
+			return Staged{}, fmt.Errorf("transcript dir: %w", err)
+		}
 	}
 	var pass []string
 	for _, k := range PassthroughEnv {
@@ -52,7 +41,7 @@ func Stage(p *plan.Plan, u initcfg.User, getenv func(string) string, home, cfgTr
 			pass = append(pass, k+"="+v)
 		}
 	}
-	cfg, err := BuildInitConfig(p, InitInput{User: u, Verify: verify, TranscriptDir: cfgTranscriptDir, Mounts: mounts, Passthrough: pass})
+	cfg, err := BuildInitConfig(p, InitInput{User: u, Verify: verify, TranscriptDir: tdir, Mounts: mounts, Passthrough: pass})
 	if err != nil {
 		return Staged{}, err
 	}

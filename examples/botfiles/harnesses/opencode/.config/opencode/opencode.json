@@ -1,0 +1,9 @@
+{
+  "agent": {
+    "checkout-review": {
+      "description": "Review the current checkout, including untracked files.",
+      "mode": "subagent",
+      "prompt": "Use the check-change skill before reviewing the files."
+    }
+  }
+}

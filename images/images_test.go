@@ -17,7 +17,7 @@ func TestClaudeCodeVersionComesFromDockerfile(t *testing.T) {
 			t.Errorf("claudeCodeVersion(%q) = %q, %v; want %q", tc.dockerfile, got, err, tc.want)
 		}
 	}
-	if want, _ := claudeCodeVersion(BaseDockerfile); ClaudeCodeVersion != want || want == "" {
-		t.Errorf("ClaudeCodeVersion = %q, base Dockerfile installs %q", ClaudeCodeVersion, want)
+	if want, _ := claudeCodeVersion(ClaudeDockerfile); ClaudeCodeVersion != want || want == "" {
+		t.Errorf("ClaudeCodeVersion = %q, Claude Dockerfile installs %q", ClaudeCodeVersion, want)
 	}
 }

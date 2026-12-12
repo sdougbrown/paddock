@@ -52,7 +52,7 @@ ARG PADDOCK_PARENT
 FROM ${PADDOCK_PARENT}
 ```
 
-This minimal layer inherits the base image's Node and Claude Code. Add your project's tools to this Dockerfile if needed; image builds run on the host, outside the guest egress policy. Create `$PADDOCK_CONFIG_DIR/claude/node-settings.json`:
+This minimal layer inherits Node from the base image and Claude Code from the compatibility layer selected by `claude.managed_settings`. Add your project's tools to this Dockerfile if needed; image builds run on the host, outside the guest egress policy. Create `$PADDOCK_CONFIG_DIR/claude/node-settings.json`:
 
 ```json
 {

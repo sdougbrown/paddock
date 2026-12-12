@@ -36,7 +36,9 @@ runs the allowlist proxy as a separate uid, and installs a firewall the agent ca
    parent exposes every checkout below it and lets a run change paths another run may mount.
    Writable common Git metadata affects all linked worktrees. Keep backing files for operator
    config and engine state outside writable workspaces, including files reached through symlinks.
-3. **The transcript directory is read-write on the host.** The agent can forge session files or plant
+3. **Claude-enabled runs mount the transcript directory read-write on the host.** A profile's
+   `[claude]` table or a spec's `claude.managed_settings` enables this even when the command is
+   not Claude. The agent can forge session files or plant
    symlinks there. Treat transcripts as untrusted input.
 4. **Spec selection reads the git origin, which the agent can write.** An agent that changes the
    workspace's remote can steer which spec a later run selects. Unattended callers should pass

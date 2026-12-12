@@ -103,6 +103,7 @@ type Limits struct {
 
 // ClaudePlan configures the paddock-local ~/.claude in the guest.
 type ClaudePlan struct {
+	Enabled         bool            `json:"enabled"`
 	ManagedSettings json.RawMessage `json:"managed_settings,omitempty"`
 	SeedFiles       []string        `json:"seed_files"`
 	Skills          string          `json:"skills,omitempty"`

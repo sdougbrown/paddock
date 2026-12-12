@@ -44,6 +44,37 @@ func buildAwarePodman(t *testing.T) (bin string, calls func() [][]string) {
 	}
 }
 
+func TestClaudeAndNeutralImagesCoexist(t *testing.T) {
+	bin, calls := buildAwarePodman(t)
+	e := &Engine{Bin: bin}
+	df := filepath.Join(t.TempDir(), "Dockerfile")
+	if err := os.WriteFile(df, []byte("ARG PADDOCK_PARENT\nFROM ${PADDOCK_PARENT}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := &plan.Plan{Image: plan.ImagePlan{Layers: []plan.ImageLayer{{Spec: "shared", Dockerfile: df}}}}
+	tags := map[bool]string{}
+	for _, enabled := range []bool{false, true, false, true} {
+		p.Claude.Enabled = enabled
+		before := len(calls())
+		tag, err := e.ensureImages(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range calls()[before:] {
+			if c[0] == "image" && c[1] == "rm" {
+				t.Fatalf("pruned the other variant: %v", c)
+			}
+			if c[0] == "build" && tags[enabled] != "" {
+				t.Fatalf("rebuilt cached variant: %v", c)
+			}
+		}
+		if tag == tags[!enabled] {
+			t.Fatalf("same image for both variants: %s", tag)
+		}
+		tags[enabled] = tag
+	}
+}
+
 // TestEnsureImagesBuildsChainOnce runs the chain twice against a fake podman
 // whose storage reflects its builds: the first pass builds the base and each
 // layer in order, the second pass builds nothing, and the returned tag is

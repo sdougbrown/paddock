@@ -60,6 +60,31 @@ func hasEnvLine(lines []string, kv string) bool {
 	return false
 }
 
+func TestNeutralHome(t *testing.T) {
+	bin, dir := fakeBwrap(t)
+	home, ws := t.TempDir(), t.TempDir()
+	e := &Engine{Bin: bin, Home: home}
+	p := testPlan(home, ws)
+	p.Env = nil
+	code, err := e.Run(t.Context(), p, engine.Options{})
+	if err != nil || code != 0 {
+		t.Fatalf("Run = %d, %v", code, err)
+	}
+	for _, root := range []string{home, filepath.Join(dir, "claude-dump")} {
+		if _, err := os.Stat(root); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{".claude", ".claude.json"} {
+			if _, err := os.Lstat(filepath.Join(root, name)); !os.IsNotExist(err) {
+				t.Errorf("unexpected Claude state in %s: %s (%v)", root, name, err)
+			}
+		}
+	}
+	if args := strings.Join(argvLogs(t, dir), " "); strings.Contains(args, ".claude") {
+		t.Errorf("unexpected transcript bind: %s", args)
+	}
+}
+
 func TestRunStagesHomeAndDeliversSecretsOffArgv(t *testing.T) {
 	bin, dir := fakeBwrap(t)
 	home := t.TempDir()
@@ -74,6 +99,7 @@ func TestRunStagesHomeAndDeliversSecretsOffArgv(t *testing.T) {
 	}
 	p := testPlan(home, ws)
 	p.Claude = plan.ClaudePlan{
+		Enabled:         true,
 		ManagedSettings: []byte(`{"deny":true}`),
 		SeedFiles:       []string{seedFile},
 	}
@@ -159,6 +185,7 @@ func TestRunFailsClosedAndCleansUp(t *testing.T) {
 	// A plan mount must not collide with the engine's own transcript mount,
 	// at the encoded path the engine derives.
 	p3 := testPlan(home, ws)
+	p3.Claude.Enabled = true
 	tdir := runstage.TranscriptDir(home, ws)
 	p3.Mounts = append(p3.Mounts, plan.Mount{Host: tdir, Guest: tdir})
 	if _, err := e.Run(t.Context(), p3, engine.Options{}); err == nil || !strings.Contains(err.Error(), "paddock-managed") {

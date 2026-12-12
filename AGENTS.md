@@ -50,7 +50,7 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
   secrets, the init config build, transcript paths, and the signal queue; nothing here may be
   imported by paddock-init
 - `internal/imgtag`: the content-addressed image tag hash for the spec chain
-- `images`: the embedded base image Dockerfile and the Claude Code version it installs
+- `images`: the embedded base Dockerfile and optional Claude Code compatibility layer
 - `internal/guest/...`: in-guest enforcement (netpolicy, sniproxy)
 - `internal/guest/pinit`: paddock-init, the guest entrypoint (`Main`): the agent and proxy
   accounts, the materialized agent HOME and `~/.claude` (via `initcfg.PrepareHome`), the agent
@@ -64,13 +64,14 @@ pieces; do not copy an existing engine's `Run`. Copied blocks drift, and every d
 divergence the engines disagree on. Reuse by default:
 
 - Staging: `runstage.Stage` builds the passthrough environment, the init config, the managed
-  settings write, and the seed files. It also creates the transcript directory 0700 — it holds
+  settings write, and the seed files. For Claude-enabled runs it creates the transcript directory 0700 — it holds
   agent sessions. Call it; do not re-stage.
 - Environment: `initcfg.AgentEnv` sets HOME, USER, LOGNAME, SHELL, and PATH, then merges the
   config's env and secrets; `Stage` builds the passthrough lines it merges. Never read the
   invoking environment outside the engine's injectable hook.
 - Home layout: `initcfg.PrepareHome` with a `HomeFS` materializes the agent HOME. The config's
-  `Claude.TranscriptDir` decides what `~/.claude/projects` resolves through. Set it at the call
+  `Claude.TranscriptDir` decides what `~/.claude/projects` resolves through. Use `runstage.RunTranscriptDir`
+  and omit the bind when empty. Set the guest target at the call
   site. Container engines set the writable transcript dir itself; pinit adds it to the guest's
   writable list. Bwrap sets the symlink target's parent, so the per-project dir under it is the
   bound transcript dir.

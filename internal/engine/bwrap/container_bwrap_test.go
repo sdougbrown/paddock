@@ -39,9 +39,10 @@ func TestBwrapReal(t *testing.T) {
 		Network:   plan.Network{Policy: "none"},
 		Env:       []plan.EnvVar{{Name: "TOKEN", Source: plan.SourceEnv, Ref: "BWRAP_REAL_TOKEN"}},
 		Claude: plan.ClaudePlan{
-			Enabled:         true,
-			ManagedSettings: []byte(`{"deny":true}`),
-			SeedFiles:       []string{seedFile},
+			Enabled:            true,
+			PersistTranscripts: true,
+			ManagedSettings:    []byte(`{"deny":true}`),
+			SeedFiles:          []string{seedFile},
 		},
 		Argv: []string{"bash", "-c",
 			`cp "$HOME/.claude.json" home-proof.txt; cp "$HOME/.claude/CLAUDE.md" seed-proof.txt; cp "$HOME/.claude/settings.json" settings-proof.txt; echo ok > wrote.txt; [ -n "$TOKEN" ] && printf '%s' "$TOKEN" > token.txt; timeout 2 bash -c 'exec 3<>/dev/tcp/example.com/443' 2>/dev/null && echo network-up > net.txt || echo no-network > net.txt`},

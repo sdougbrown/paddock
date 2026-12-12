@@ -93,7 +93,7 @@ func BuildInitConfig(p *plan.Plan, in InitInput) (*initcfg.Config, error) {
 	}
 
 	var claudeJSON json.RawMessage
-	if in.TranscriptDir != "" {
+	if p.Claude.Enabled && p.Phase != plan.PhaseSetup {
 		data, err := json.Marshal(map[string]any{
 			"hasCompletedOnboarding": true,
 			"lastOnboardingVersion":  images.ClaudeCodeVersion,

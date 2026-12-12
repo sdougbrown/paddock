@@ -38,13 +38,13 @@ func (o ChainOps) debugf(format string, a ...any) {
 // tree, and the parent tag. Once the chain is built or reused, Prune runs
 // with the chain.
 func EnsureChain(ctx context.Context, p *plan.Plan, ops ChainOps) (string, error) {
-	tag, err := ops.embedded(ctx, "paddock/base", images.BaseDockerfile, "")
+	tag, err := ops.ensureEmbeddedImage(ctx, "paddock/base", images.BaseDockerfile, "")
 	if err != nil {
 		return "", err
 	}
 	chain := []string{tag}
 	if p.Claude.Enabled {
-		tag, err = ops.embedded(ctx, "paddock/claude", images.ClaudeDockerfile, tag)
+		tag, err = ops.ensureEmbeddedImage(ctx, "paddock/claude", images.ClaudeDockerfile, tag)
 		if err != nil {
 			return "", err
 		}
@@ -101,7 +101,7 @@ func (o ChainOps) ensureImage(ctx context.Context, tag string, build func() erro
 	return build()
 }
 
-func (o ChainOps) embedded(ctx context.Context, repo string, dockerfile []byte, parent string) (string, error) {
+func (o ChainOps) ensureEmbeddedImage(ctx context.Context, repo string, dockerfile []byte, parent string) (string, error) {
 	hash, err := Hash(dockerfile, "", parent)
 	if err != nil {
 		return "", err

@@ -2,7 +2,7 @@
 
 Run one command in an Apple `container` VM, rootful Podman container or bubblewrap namespace.
 
-**Claude Code is opt-in.** If you relied on the bundled CLI or host transcript sharing, add `[claude]` to your profile. An empty table is enough. Specs with `claude.managed_settings` already opt in. See [Claude Code state](docs/config.md#claude-code-state) and the [portable configuration starter](examples/botfiles/README.md).
+**Claude Code is opt-in.** If you relied on the bundled CLI or host transcript sharing, add `[claude]` to your profile. An empty table is enough. Specs with `claude.managed_settings` enable the CLI without granting host transcript access. See [Claude Code state](docs/config.md#claude-code-state) and the [portable configuration starter](examples/botfiles/README.md).
 
 To inspect a plan without starting a VM, run this from a checkout of paddock:
 

@@ -327,8 +327,9 @@ func TestWorkdirDrivesArgvTranscriptAndTrust(t *testing.T) {
 	p := &plan.Plan{
 		Workspace: "/run/x", Workdir: "/run/x/review", Argv: []string{"claude"},
 		Network: plan.Network{Policy: "none"},
+		Claude:  plan.ClaudePlan{Enabled: true, PersistTranscripts: true},
 	}
-	tdir := runstage.TranscriptDir("/Users/u", p.Workdir)
+	tdir := runstage.RunTranscriptDir("/Users/u", p)
 	if want := "/Users/u/.claude/projects/-run-x-review"; tdir != want {
 		t.Errorf("transcript dir = %q, want %q", tdir, want)
 	}

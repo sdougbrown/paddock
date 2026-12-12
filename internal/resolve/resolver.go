@@ -480,6 +480,7 @@ func (r *Resolver) claude(prof *config.Profile, m *Merged, phase string, mounts 
 	if prof.Claude == nil {
 		return c, nil
 	}
+	c.PersistTranscripts = true
 	// Seed files land in the guest's ~/.claude under their base names.
 	names := map[string]string{}
 	for _, f := range prof.Claude.SeedFiles {

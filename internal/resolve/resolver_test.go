@@ -862,6 +862,9 @@ func TestClaudeOptIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if p.Claude.PersistTranscripts != (tc.profile == "[claude]") {
+			t.Errorf("%+v: unexpected transcript access: %+v", tc, p.Claude)
+		}
 		if p.Claude.Enabled != tc.want || (tc.spec == "afresh" && len(p.Claude.ManagedSettings) == 0) {
 			t.Errorf("%+v: got %+v", tc, p.Claude)
 		}

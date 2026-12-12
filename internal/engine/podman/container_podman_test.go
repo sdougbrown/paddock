@@ -57,7 +57,7 @@ func TestPodmanRealInit(t *testing.T) {
 			Workdir:   ws,
 			Mounts:    []plan.Mount{{Host: ws, Guest: ws}},
 			Network:   plan.Network{Policy: policy, Hosts: hosts},
-			Claude:    plan.ClaudePlan{Enabled: claude},
+			Claude:    plan.ClaudePlan{Enabled: claude, PersistTranscripts: claude},
 			Argv:      argv,
 		}
 		code, err := e.Run(context.Background(), p, engine.Options{Verify: verify})

@@ -64,7 +64,7 @@ pieces; do not copy an existing engine's `Run`. Copied blocks drift, and every d
 divergence the engines disagree on. Reuse by default:
 
 - Staging: `runstage.Stage` builds the passthrough environment, the init config, the managed
-  settings write, and the seed files. For Claude-enabled runs it creates the transcript directory 0700 — it holds
+  settings write, and the seed files. For profiles with `[claude]` it creates the run's transcript directory 0700 — it holds
   agent sessions. Call it; do not re-stage.
 - Environment: `initcfg.AgentEnv` sets HOME, USER, LOGNAME, SHELL, and PATH, then merges the
   config's env and secrets; `Stage` builds the passthrough lines it merges. Never read the

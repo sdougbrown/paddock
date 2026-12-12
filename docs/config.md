@@ -144,7 +144,7 @@ Spec files are operator-owned. Paths for image and managed-settings files are re
 | `setup.cache_key` | string; empty | Relative path to an existing regular file of at most 64 MiB, resolved against the working directory (see [Setup cache](#setup-cache)). Its resolved symlinks must remain inside the working directory. Set together with `cache_dir` for setup. |
 | `setup.cache_dir` | string; empty | Clean absolute guest path strictly under `/var/cache/paddock/`, not overlapping any other mount. Set together with `cache_key` for setup. Only setup mounts this cache read-write. |
 | `context.readonly` | array of strings; `[]` | Absolute or `~/` host paths, mounted read-only at the same guest paths, with the same restrictions as profile `mounts.readonly`. This is not the image build context. |
-| `claude.managed_settings` | string; empty | Config-root-relative path to a JSON object. Merged across the chain and installed for Claude Code as managed settings and read-only user settings. Run phase only. |
+| `claude.managed_settings` | string; empty | Config-root-relative path to a JSON object. Selects Claude compatibility in both phases. Only runs install the merged settings as managed settings and read-only user settings. |
 | `env.<NAME>` | string; absent | Literal environment value for both phases. Name rules match profile environment names. |
 
 A child adds to its parent: it cannot redefine an egress set, environment name, or setup field. Managed-settings objects merge recursively; arrays union with parent entries first, and conflicting scalar values or types fail. Multiple image layers build in chain order. Specs cannot add arbitrary writable mounts, credentials, or host hooks.
@@ -237,7 +237,7 @@ On the container engines, opting in adds Claude Code 2.1.303 before project laye
 For an opted-in run:
 
 - It seeds `~/.claude.json` with onboarding completion and trust for the selected working directory.
-- It maps the Claude transcript directory for that working directory read-write to the corresponding host `~/.claude/projects/` directory. Treat transcripts as untrusted input.
+- Only a profile with `[claude]` maps the transcript directory for that working directory read-write to the corresponding host `~/.claude/projects/` directory. A spec alone keeps transcripts in the disposable home. Treat transcripts as untrusted input.
 - Seed files are copied, not mounted; skills and agents are symlinks into read-only mounts.
 
 These conveniences do not provide an agent permission boundary; mounts, credentials, and network policy do.

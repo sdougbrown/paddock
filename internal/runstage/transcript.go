@@ -21,7 +21,7 @@ func TranscriptDir(home, workdir string) string {
 
 // RunTranscriptDir is empty when the launch has no persistent Claude state.
 func RunTranscriptDir(home string, p *plan.Plan) string {
-	if !p.Claude.Enabled || p.Phase == plan.PhaseSetup {
+	if !p.Claude.PersistTranscripts || p.Phase == plan.PhaseSetup {
 		return ""
 	}
 	return TranscriptDir(home, p.Workdir)

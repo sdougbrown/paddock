@@ -61,10 +61,19 @@ func hasEnvLine(lines []string, kv string) bool {
 }
 
 func TestNeutralHome(t *testing.T) {
+	t.Run("plain run", func(t *testing.T) { checkNeutralHome(t, plan.PhaseRun) })
+	t.Run("Claude setup", func(t *testing.T) { checkNeutralHome(t, plan.PhaseSetup) })
+}
+
+func checkNeutralHome(t *testing.T, phase string) {
 	bin, dir := fakeBwrap(t)
 	home, ws := t.TempDir(), t.TempDir()
 	e := &Engine{Bin: bin, Home: home}
 	p := testPlan(home, ws)
+	p.Phase = phase
+	if phase == plan.PhaseSetup {
+		p.Claude = plan.ClaudePlan{Enabled: true, PersistTranscripts: true}
+	}
 	p.Env = nil
 	code, err := e.Run(t.Context(), p, engine.Options{})
 	if err != nil || code != 0 {
@@ -99,9 +108,10 @@ func TestRunStagesHomeAndDeliversSecretsOffArgv(t *testing.T) {
 	}
 	p := testPlan(home, ws)
 	p.Claude = plan.ClaudePlan{
-		Enabled:         true,
-		ManagedSettings: []byte(`{"deny":true}`),
-		SeedFiles:       []string{seedFile},
+		PersistTranscripts: true,
+		Enabled:            true,
+		ManagedSettings:    []byte(`{"deny":true}`),
+		SeedFiles:          []string{seedFile},
 	}
 	e := &Engine{Bin: bin, Home: home, StateRoot: filepath.Join(home, "state")}
 	code, err := e.Run(t.Context(), p, engine.Options{})
@@ -186,6 +196,7 @@ func TestRunFailsClosedAndCleansUp(t *testing.T) {
 	// at the encoded path the engine derives.
 	p3 := testPlan(home, ws)
 	p3.Claude.Enabled = true
+	p3.Claude.PersistTranscripts = true
 	tdir := runstage.TranscriptDir(home, ws)
 	p3.Mounts = append(p3.Mounts, plan.Mount{Host: tdir, Guest: tdir})
 	if _, err := e.Run(t.Context(), p3, engine.Options{}); err == nil || !strings.Contains(err.Error(), "paddock-managed") {

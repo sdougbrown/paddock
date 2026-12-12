@@ -37,6 +37,8 @@ The invoking shell expands the installer path before launch. Inside the worker t
 
 ## Reuse a tool across disposable homes
 
+For automatic preparation and concurrent launches, see [Prepared tools](../prepared-tools/README.md). The manual recipe below uses only Paddock and mise.
+
 For a tool distributed as a standalone binary, prepare it once in a separate directory you control. For example, put a reviewed `mise.toml` and its `mise.lock` in `/srv/worker-tools`. The manifest describes the versions you want; the lock records the versions and downloads you selected for this platform. Keep `data/` out of version control.
 
 Create `projects/tools.toml`:

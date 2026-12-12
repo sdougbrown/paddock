@@ -41,11 +41,14 @@ All defaults below apply when the key is omitted. `engine` is required.
 
 | Key | Type and default | Validation and effect |
 | --- | --- | --- |
-| `engine` | string; no default | Must be `"apple-container"`. Selects the Apple `container` engine. |
+| `engine` | string; no default | `"apple-container"`, `"podman"` or `"bwrap"`. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits. |
 | `default_spec` | string; empty | Valid spec reference. Used only after origin selection fails. |
 | `workspace.mode` | string; `"ro"` | `"ro"` or `"rw"`. Mounts the workspace at the same path in the guest, read-only or read-write in both phases. Setup requires `"rw"`. |
 | `workspace.readonly` | array of strings; `[]` | Relative paths inside the workspace. Each must resolve to an existing directory inside it, including after symlink resolution. Mounts each at its host path read-only, even when the workspace is writable. |
-| `mounts.readonly` | array of strings; `[]` | Absolute host paths or `~/` paths. Mounts each read-only at the same guest path. A path cannot equal or contain the workspace. |
+| `workspaces.<name>.path` | string; required per named workspace | Absolute or `~/` path to an existing directory. Run phase only. See [Multiple workspaces](#multiple-workspaces). |
+| `workspaces.<name>.mode` | string; `"ro"` | `"ro"` or `"rw"`, independent of the primary workspace. |
+| `workspaces.<name>.readonly` | array of strings; `[]` | Same rules as `workspace.readonly`, relative to this named root. |
+| `mounts.readonly` | array of strings; `[]` | Absolute host paths or `~/` paths. Mounts each read-only at the same guest path. A path cannot equal or contain any mounted workspace. |
 | `network.policy` | string; `"none"` | `"allowlist"`, `"none"`, or `"host"`; see below. |
 | `network.run` | array of strings; `[]` | Names of spec egress sets for the run phase. With `allowlist`, at least one set and at least one resulting host are required. |
 | `network.setup` | array of strings; `[]` | Names of spec egress sets for setup, subject to the same allowlist requirements. |
@@ -57,6 +60,41 @@ All defaults below apply when the key is omitted. `engine` is required.
 | `claude.agents` | string; empty | Same rules as `claude.skills`; links guest `~/.claude/agents`. |
 
 Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt/paddock`, `/run/paddock`, `/run/paddock-secrets`, or `/run/paddock-log`. The engine also reserves its transcript and managed user-settings mount paths. Do not assume a read-only mount makes other mounts read-only.
+
+## Multiple workspaces
+
+For a cross-repo change, put the additional directories in an operator profile such as `profiles/cross-repo.toml`:
+
+```toml
+engine = "bwrap"
+default_spec = "dev"
+
+[workspace]
+mode = "rw"
+
+[workspaces.api]
+path = "~/Code/api"
+mode = "rw"
+readonly = ["fixtures"]
+
+[workspaces.library]
+path = "~/Code/library"
+
+[workspaces.worktrees]
+path = "~/Code/_wt"
+mode = "rw"
+```
+
+With an existing `projects/dev.toml` (an empty file works), inspect the resolved paths before launching:
+
+```sh
+paddock plan --profile cross-repo --workspace ~/Code/frontend -- bash
+paddock run --profile cross-repo --workspace ~/Code/frontend -- bash
+```
+
+The primary workspace still determines the working directory and spec selection. `setup` mounts only the primary workspace and its usual supporting mounts. A run adds each named directory at its resolved host path, in name order. Names start with an ASCII letter or digit and may also contain `.`, `_` and `-`. Workspace roots must be disjoint after resolving symlinks. Each directory must already exist, including protected subdirectories.
+
+These are live checkouts. A reviewer sees uncommitted edits in the selected tree. Paddock never creates a worktree or chooses where a child runs. For a linked Git worktree, make the originating repository's Git metadata available at its original path too. Read-only metadata permits inspection; creating worktrees and committing require write access. Scope the worktree parent to the directories this worker should control.
 
 ## Network policies
 
@@ -168,7 +206,7 @@ The cache is shared across workspaces, and a killed setup can leave a mixed cach
 | `engine`, `phase` | Engine and selected `run` or `setup` phase. |
 | `workspace`, `workdir` | Workspace and working directory paths. |
 | `image.layers` | Spec layers in order; each has `spec`, `dockerfile`, and `context`. The base image is implicit. |
-| `mounts` | Each mount's `host`, `guest`, and `read_only` fields. |
+| `mounts` | Each mount's `host`, `guest`, and `read_only` fields. Additional workspace roots also have `workspace`, the profile's name for that root. |
 | `env` | Each variable's `name` and `source`; literals have `value` (omitted when empty), while file and environment sources have `ref`, not secret values. |
 | `network` | `policy`, selected `sets`, and resolved `hosts` for the phase. |
 | `setup` | When present, `command` and optional `cache_key_file`, `cache_dir`, and `cache_host`. `cache_host` is set only for setup. |

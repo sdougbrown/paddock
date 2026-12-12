@@ -12,20 +12,35 @@ import (
 
 // Profile is a role profile: what a command may access.
 type Profile struct {
-	Engine      string            `toml:"engine"`
-	DefaultSpec string            `toml:"default_spec"`
-	Workspace   ProfileWorkspace  `toml:"workspace"`
-	Network     ProfileNetwork    `toml:"network"`
-	Env         map[string]string `toml:"env"`
-	Mounts      ProfileMounts     `toml:"mounts"`
-	Limits      Limits            `toml:"limits"`
-	Claude      ProfileClaude     `toml:"claude"`
-	Hooks       *map[string]any   `toml:"hooks"`
+	Engine      string                    `toml:"engine"`
+	DefaultSpec string                    `toml:"default_spec"`
+	Workspace   ProfileWorkspace          `toml:"workspace"`
+	Workspaces  map[string]NamedWorkspace `toml:"workspaces"`
+	Network     ProfileNetwork            `toml:"network"`
+	Env         map[string]string         `toml:"env"`
+	Mounts      ProfileMounts             `toml:"mounts"`
+	Limits      Limits                    `toml:"limits"`
+	Claude      ProfileClaude             `toml:"claude"`
+	Hooks       *map[string]any           `toml:"hooks"`
 }
 
 type ProfileWorkspace struct {
 	Mode     string   `toml:"mode"`
 	Readonly []string `toml:"readonly"`
+}
+
+type NamedWorkspace struct {
+	Path string `toml:"path"`
+	ProfileWorkspace
+}
+
+func (w ProfileWorkspace) validate(key string) error {
+	switch w.Mode {
+	case "", "ro", "rw":
+		return nil
+	default:
+		return fmt.Errorf("%s.mode: %q must be \"rw\" or \"ro\"", key, w.Mode)
+	}
 }
 
 type ProfileNetwork struct {
@@ -71,10 +86,20 @@ func (p *Profile) validate() error {
 	if err := CheckEngineCapabilities(p.Engine, p.Network.Policy, p.Limits); err != nil {
 		return err
 	}
-	switch p.Workspace.Mode {
-	case "", "ro", "rw":
-	default:
-		return fmt.Errorf("workspace.mode: %q must be \"rw\" or \"ro\"", p.Workspace.Mode)
+	if err := p.Workspace.validate("workspace"); err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Workspaces)) {
+		w := p.Workspaces[name]
+		if !nameRe.MatchString(name) {
+			return fmt.Errorf("workspaces: invalid name %q", name)
+		}
+		if w.Path == "" {
+			return fmt.Errorf("workspaces.%s.path: required", name)
+		}
+		if err := w.validate("workspaces." + name); err != nil {
+			return err
+		}
 	}
 	if p.Network.Policy != "" && !initcfg.ValidPolicy(p.Network.Policy) {
 		return fmt.Errorf("network.policy: %q must be one of %q", p.Network.Policy, initcfg.Policies())

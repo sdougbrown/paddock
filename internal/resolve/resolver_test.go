@@ -440,6 +440,90 @@ func useProfile(t *testing.T, r *Resolver, body string) {
 	r.Root = config.Root{Dir: dir}
 }
 
+func TestNamedWorkspaces(t *testing.T) {
+	r, ws := testResolver(t, "", errors.New("no remote"))
+	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"api/locked", "lib"} {
+		if err := os.MkdirAll(filepath.Join(r.Home, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	useProfile(t, r, `[workspace]
+mode = "rw"
+[workspaces.lib]
+path = "~/lib"
+[workspaces.api]
+path = "~/api"
+mode = "rw"
+readonly = ["locked"]`)
+	opts := Options{Profile: "p", Spec: "afresh/scanner"}
+	p, err := r.Resolve(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workdir != main || p.Workspace != main {
+		t.Fatalf("primary workspace changed: %s %s", p.Workspace, p.Workdir)
+	}
+	opts.Phase = plan.PhaseSetup
+	setup, err := r.Resolve(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir, ro := range map[string]bool{"api": false, "api/locked": true, "lib": true} {
+		name := dir
+		if dir == "api/locked" {
+			name = ""
+		}
+		path, err := filepath.EvalSymlinks(filepath.Join(r.Home, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(p.Mounts, func(m plan.Mount) bool {
+			return m.Host == path && m.Guest == path && m.ReadOnly == ro && m.Workspace == name
+		}) || hasMount(setup.Mounts, path) {
+			t.Errorf("%s: run mounts %v, setup mounts %v", dir, p.Mounts, setup.Mounts)
+		}
+	}
+}
+
+func TestNamedWorkspaceGuards(t *testing.T) {
+	r, ws := testResolver(t, "", errors.New("no remote"))
+	if err := os.Symlink(ws, filepath.Join(r.Home, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ body, want string }{
+		{`mode = "rw"`, "workspaces.api.path"},
+		{`path = "~"
+read_only = true`, "unknown key"},
+		{`path = "~/alias/repo"`, "overlap"},
+		{`path = "~/alias"`, "overlap"},
+		{`path = "relative"`, "absolute"},
+		{`path = "~/missing"`, "missing"},
+		{`path = "~"
+mode = "write"`, "workspaces.api.mode"},
+		{`path = "~"
+readonly = ["alias"]`, "outside"},
+		{`path = "~"
+[workspaces.second]
+path = "~"`, "overlap"},
+		{`path = "~"
+[mounts]
+readonly = ["~"]`, "mounts.readonly"},
+	} {
+		useProfile(t, r, "[workspaces.api]\n"+tc.body)
+		_, err := r.Resolve(Options{Profile: "p", Spec: "afresh"})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: want %q, got %v", tc.body, tc.want, err)
+		}
+	}
+}
+
 func TestMountPathRules(t *testing.T) {
 	real := func(ws string) string {
 		r, err := filepath.EvalSymlinks(ws)

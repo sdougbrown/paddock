@@ -81,7 +81,7 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	for _, l := range merged.Layers {
 		p.Image.Layers = append(p.Image.Layers, plan.ImageLayer{Spec: l.Spec, Dockerfile: l.Dockerfile, Context: l.Context})
 	}
-	if p.Mounts, err = r.mounts(prof, merged, ws); err != nil {
+	if p.Mounts, err = r.mounts(prof, merged, ws, phase); err != nil {
 		return nil, err
 	}
 	if p.Env, err = r.env(prof, merged, phase); err != nil {
@@ -200,27 +200,62 @@ func modeName(m string) string {
 	return m
 }
 
-// mounts lists the plan's bind mounts. The workspace mount follows the
-// profile's mode in both phases; its readonly subpaths stay read-only.
-func (r *Resolver) mounts(prof *config.Profile, m *Merged, ws string) ([]plan.Mount, error) {
-	mounts := []plan.Mount{{Host: ws, Guest: ws, ReadOnly: prof.Workspace.Mode != "rw"}}
-	if err := mounts[0].Check(); err != nil {
-		return nil, fmt.Errorf("workspace: %w", err)
+func workspaceMounts(ws, name string, w config.ProfileWorkspace) ([]plan.Mount, error) {
+	key := "workspace"
+	if name != "" {
+		key = "workspaces." + name
 	}
-	for _, sub := range prof.Workspace.Readonly {
+	mounts := []plan.Mount{{Host: ws, Guest: ws, ReadOnly: w.Mode != "rw", Workspace: name}}
+	if err := mounts[0].Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	for _, sub := range w.Readonly {
 		clean := filepath.Clean(sub)
 		if _, ok := relInside(".", sub); !ok {
-			return nil, fmt.Errorf("workspace.readonly: %q must be a relative path inside the workspace", sub)
+			return nil, fmt.Errorf("%s.readonly: %q must be a relative path inside the workspace", key, sub)
 		}
 		p, err := readonlySubpath(ws, clean)
 		if err != nil {
-			return nil, fmt.Errorf("workspace.readonly: %q: %w", sub, err)
+			return nil, fmt.Errorf("%s.readonly: %q: %w", key, sub, err)
 		}
 		mount := plan.Mount{Host: p, Guest: p, ReadOnly: true}
 		if err := mount.Check(); err != nil {
-			return nil, fmt.Errorf("workspace.readonly: %w", err)
+			return nil, fmt.Errorf("%s.readonly: %w", key, err)
 		}
 		mounts = append(mounts, mount)
+	}
+	return mounts, nil
+}
+
+func (r *Resolver) mounts(prof *config.Profile, m *Merged, ws, phase string) ([]plan.Mount, error) {
+	mounts, err := workspaceMounts(ws, "", prof.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	roots := []string{ws}
+	if phase == plan.PhaseRun {
+		for _, name := range sortedKeys(prof.Workspaces) {
+			w := prof.Workspaces[name]
+			dir, err := ExpandHome(w.Path, r.Home)
+			if err != nil {
+				return nil, fmt.Errorf("workspaces.%s.path: %w", name, err)
+			}
+			root, err := r.workspace(dir)
+			if err != nil {
+				return nil, fmt.Errorf("workspaces.%s.path: %w", name, err)
+			}
+			for _, other := range roots {
+				if guestOverlap(root, other) {
+					return nil, fmt.Errorf("workspaces.%s.path: %q overlaps workspace %q", name, root, other)
+				}
+			}
+			extra, err := workspaceMounts(root, name, w.ProfileWorkspace)
+			if err != nil {
+				return nil, err
+			}
+			roots = append(roots, root)
+			mounts = append(mounts, extra...)
+		}
 	}
 	add := func(key string, paths []string) error {
 		for _, raw := range paths {
@@ -231,8 +266,10 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, ws string) ([]plan.Mo
 			if err := (plan.Mount{Host: p, Guest: p}).Check(); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
-			if containsPath(p, ws) {
-				return fmt.Errorf("%s: %q equals or contains the workspace %s", key, p, ws)
+			for _, root := range roots {
+				if containsPath(p, root) {
+					return fmt.Errorf("%s: %q equals or contains the workspace %s", key, p, root)
+				}
 			}
 			if !hasMount(mounts, p) {
 				mounts = append(mounts, plan.Mount{Host: p, Guest: p, ReadOnly: true})

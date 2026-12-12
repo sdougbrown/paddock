@@ -457,7 +457,7 @@ path = "~/lib"
 [workspaces.api]
 path = "~/api"
 mode = "rw"
-readonly = ["locked"]`)
+readonly = ["locked", "./locked"]`)
 	opts := Options{Profile: "p", Spec: "afresh/scanner"}
 	p, err := r.Resolve(opts)
 	if err != nil {
@@ -484,7 +484,13 @@ readonly = ["locked"]`)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.ContainsFunc(p.Mounts, func(m plan.Mount) bool {
+		count := 0
+		for _, m := range p.Mounts {
+			if m.Guest == path {
+				count++
+			}
+		}
+		if count != 1 || !slices.ContainsFunc(p.Mounts, func(m plan.Mount) bool {
 			return m.Host == path && m.Guest == path && m.ReadOnly == ro && m.Workspace == name
 		}) || hasMount(setup.Mounts, path) {
 			t.Errorf("%s: run mounts %v, setup mounts %v", dir, p.Mounts, setup.Mounts)
@@ -494,6 +500,18 @@ readonly = ["locked"]`)
 
 func TestNamedWorkspaceGuards(t *testing.T) {
 	r, ws := testResolver(t, "", errors.New("no remote"))
+	api := filepath.Join(r.Home, "api")
+	if err := os.Mkdir(api, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"self": ".", "outside": ws} {
+		if err := os.Symlink(target, filepath.Join(api, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(api, filepath.Join(ws, "redirect")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(ws, filepath.Join(r.Home, "alias")); err != nil {
 		t.Fatal(err)
 	}
@@ -507,12 +525,18 @@ read_only = true`, "unknown key"},
 		{`path = "~/missing"`, "missing"},
 		{`path = "~"
 mode = "write"`, "workspaces.api.mode"},
-		{`path = "~"
-readonly = ["alias"]`, "outside"},
-		{`path = "~"
+		{`path = "~"`, "home"},
+		{`path = "~/alias/redirect"`, "symlink"},
+		{`path = "~/api"
+readonly = ["."]`, "root"},
+		{`path = "~/api"
+readonly = ["self"]`, "root"},
+		{`path = "~/api"
+readonly = ["outside"]`, "outside"},
+		{`path = "~/api"
 [workspaces.second]
-path = "~"`, "overlap"},
-		{`path = "~"
+path = "~/api"`, "overlap"},
+		{`path = "~/api"
 [mounts]
 readonly = ["~"]`, "mounts.readonly"},
 	} {

@@ -218,6 +218,12 @@ func workspaceMounts(ws, name string, w config.ProfileWorkspace) ([]plan.Mount, 
 		if err != nil {
 			return nil, fmt.Errorf("%s.readonly: %q: %w", key, sub, err)
 		}
+		if p == ws {
+			return nil, fmt.Errorf("%s.readonly: %q resolves to the workspace root", key, sub)
+		}
+		if hasMount(mounts, p) {
+			continue
+		}
 		mount := plan.Mount{Host: p, Guest: p, ReadOnly: true}
 		if err := mount.Check(); err != nil {
 			return nil, fmt.Errorf("%s.readonly: %w", key, err)
@@ -233,10 +239,14 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, ws, phase string) ([]
 		return nil, err
 	}
 	roots := []string{ws}
-	if phase == plan.PhaseRun {
+	if phase == plan.PhaseRun && len(prof.Workspaces) > 0 {
+		home, err := filepath.EvalSymlinks(r.Home)
+		if err != nil {
+			return nil, fmt.Errorf("workspaces: resolve home: %w", err)
+		}
 		for _, name := range sortedKeys(prof.Workspaces) {
 			w := prof.Workspaces[name]
-			dir, err := ExpandHome(w.Path, r.Home)
+			dir, err := ExpandHome(w.Path, home)
 			if err != nil {
 				return nil, fmt.Errorf("workspaces.%s.path: %w", name, err)
 			}
@@ -248,6 +258,12 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, ws, phase string) ([]
 				if guestOverlap(root, other) {
 					return nil, fmt.Errorf("workspaces.%s.path: %q overlaps workspace %q", name, root, other)
 				}
+			}
+			if dir != root {
+				return nil, fmt.Errorf("workspaces.%s.path: use the resolved path %q instead of a symlink", name, root)
+			}
+			if guestOverlap(root, filepath.Join(home, ".claude")) || root == filepath.Join(home, ".claude.json") {
+				return nil, fmt.Errorf("workspaces.%s.path: %q overlaps managed home state", name, root)
 			}
 			extra, err := workspaceMounts(root, name, w.ProfileWorkspace)
 			if err != nil {

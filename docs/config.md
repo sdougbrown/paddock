@@ -94,7 +94,9 @@ paddock run --profile cross-repo --workspace ~/Code/frontend -- bash
 
 The primary workspace still determines the working directory and spec selection. `setup` mounts only the primary workspace and its usual supporting mounts. A run adds each named directory at its resolved host path, in name order. Names start with an ASCII letter or digit and may also contain `.`, `_` and `-`. Workspace roots must be disjoint after resolving symlinks. Each directory must already exist, including protected subdirectories.
 
-These are live checkouts. A reviewer sees uncommitted edits in the selected tree. Paddock never creates a worktree or chooses where a child runs. For a linked Git worktree, make the originating repository's Git metadata available at its original path too. Read-only metadata permits inspection; creating worktrees and committing require write access. Scope the worktree parent to the directories this worker should control.
+These are live checkouts. A reviewer sees uncommitted edits in the selected tree. The caller creates and selects any Git worktrees. For a linked worktree, make the originating repository's Git metadata available at its original path too. Read-only metadata permits inspection; creating worktrees and committing require write access. Scope the worktree parent to the directories this worker should control.
+
+Use canonical paths for named roots. Paddock resolves `~` first and rejects symlinks in the remaining path so an edit to a checkout cannot redirect a later mount. Named roots cannot cover the home directory or overlap `~/.claude` or `~/.claude.json`. Each protected directory must resolve below its workspace root.
 
 ## Network policies
 

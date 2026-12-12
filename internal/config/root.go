@@ -66,13 +66,18 @@ func (r Root) Path(rel string) (string, error) {
 	return filepath.Join(dir, clean), nil
 }
 
+// ProfilePath is the file a profile name loads from.
+func (r Root) ProfilePath(name string) string {
+	return filepath.Join(r.Dir, "profiles", name+".toml")
+}
+
 // LoadProfile reads and validates profiles/<name>.toml.
 func (r Root) LoadProfile(name string) (*Profile, error) {
 	if !ValidRef(name) || strings.Contains(name, "/") {
 		return nil, fmt.Errorf("invalid profile name %q", name)
 	}
 	var p Profile
-	if err := r.load(filepath.Join(r.Dir, "profiles", name+".toml"), &p); err != nil {
+	if err := r.load(r.ProfilePath(name), &p); err != nil {
 		return nil, err
 	}
 	return &p, nil

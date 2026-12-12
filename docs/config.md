@@ -96,7 +96,7 @@ The primary workspace still determines the working directory and spec selection.
 
 These are live checkouts. A reviewer sees uncommitted edits in the selected tree. The caller creates and selects any Git worktrees. For a linked worktree, make the originating repository's Git metadata available at its original path too. Read-only metadata permits inspection; creating worktrees and committing require write access. Scope the worktree parent to the directories this worker should control.
 
-Use canonical paths for named roots. Paddock resolves `~` first and rejects symlinks in the remaining path so an edit to a checkout cannot redirect a later mount. Named roots cannot cover the home directory or overlap `~/.claude` or `~/.claude.json`. Each protected directory must resolve below its workspace root.
+Use canonical paths for named roots. Paddock expands `~` and rejects `..` components and symlinks in the remaining path. Named roots cannot overlap the operator config root, selected profile and spec files, `~/.cache/paddock`, `~/.local/state/paddock`, `~/.claude`, `~/.claude.json`, or a relocated transcript directory. Paddock checks the symlinks used to reach these paths. Entries in a named workspace’s `readonly` list must resolve to directories strictly below its root.
 
 ## Network policies
 

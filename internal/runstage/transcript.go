@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"unicode/utf16"
+
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // maxProjectDirName is the length, in UTF-16 code units, past which Claude
@@ -13,7 +15,7 @@ const maxProjectDirName = 200
 // TranscriptDir returns the directory Claude Code keeps session transcripts
 // for workdir in: <home>/.claude/projects/<projectDirName(workdir)>.
 func TranscriptDir(home, workdir string) string {
-	return filepath.Join(home, ".claude", "projects", projectDirName(workdir))
+	return filepath.Join(resolve.TranscriptRoot(home), projectDirName(workdir))
 }
 
 // projectDirName ports the project directory naming of the Claude Code

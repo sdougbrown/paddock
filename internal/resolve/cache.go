@@ -98,7 +98,7 @@ func (r *Resolver) setupCache(p *plan.Plan) error {
 		return err
 	}
 	for _, m := range p.Mounts {
-		if guestOverlap(s.CacheDir, m.Guest) {
+		if pathsOverlap(s.CacheDir, m.Guest) {
 			return fmt.Errorf("setup.cache_dir %q overlaps the mount at %q", s.CacheDir, m.Guest)
 		}
 	}
@@ -111,9 +111,8 @@ func (r *Resolver) setupCache(p *plan.Plan) error {
 	return nil
 }
 
-// guestOverlap reports whether guest paths a and b are equal or one lies
-// under the other: containment checked in both directions.
-func guestOverlap(a, b string) bool {
+// pathsOverlap reports lexical equality or containment in either direction.
+func pathsOverlap(a, b string) bool {
 	_, aInB := relInside(b, a)
 	_, bInA := relInside(a, b)
 	return aInB || bInA

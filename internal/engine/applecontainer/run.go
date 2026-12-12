@@ -3,7 +3,6 @@ package applecontainer
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -36,7 +35,7 @@ func (e *Engine) defaults() error {
 		e.Home = h
 	}
 	if e.StateRoot == "" {
-		e.StateRoot = filepath.Join(e.Home, ".local", "state", "paddock")
+		e.StateRoot = resolve.StateRoot(e.Home)
 	}
 	if e.CacheRoot == "" {
 		e.CacheRoot = resolve.CacheRoot(e.Home)

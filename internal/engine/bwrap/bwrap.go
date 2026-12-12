@@ -4,10 +4,10 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/sdougbrown/paddock/internal/initcfg"
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // Engine runs plans with the `bwrap` CLI. The zero value is usable.
@@ -54,7 +54,7 @@ func (e *Engine) defaults() error {
 		e.Home = h
 	}
 	if e.StateRoot == "" {
-		e.StateRoot = filepath.Join(e.Home, ".local", "state", "paddock")
+		e.StateRoot = resolve.StateRoot(e.Home)
 	}
 	if e.cancelGrace == 0 {
 		e.cancelGrace = 10 * time.Second

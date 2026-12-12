@@ -527,6 +527,7 @@ read_only = true`, "unknown key"},
 mode = "write"`, "workspaces.api.mode"},
 		{`path = "~"`, "home"},
 		{`path = "~/alias/redirect"`, "symlink"},
+		{`path = "~/alias/../api"`, "parent traversal"},
 		{`path = "~/api"
 readonly = ["."]`, "root"},
 		{`path = "~/api"
@@ -545,6 +546,186 @@ readonly = ["~"]`, "mounts.readonly"},
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: want %q, got %v", tc.body, tc.want, err)
 		}
+	}
+}
+
+func TestNamedWorkspacesRejectOperatorPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, mount, want string
+		configDir         string
+		links             [][2]string
+		symlinkHome       bool
+		extraDirs         []string
+		files             []string
+	}{
+		{name: "default config parent", mount: ".config", want: "config root"},
+		{name: "default config descendant", mount: ".config/paddock/profiles", want: "config root"},
+		{name: "custom config parent", mount: "operator", configDir: "operator/paddock", want: "config root"},
+		{name: "symlinked custom config target", mount: "operator", configDir: "config-link", links: [][2]string{{"config-link", "operator/paddock"}}, extraDirs: []string{"operator/paddock"}, want: "config root"},
+		{name: "config chain", mount: "checkout", configDir: "config-link", links: [][2]string{{"config-link", "checkout/hop"}, {"checkout/hop", "../operator/paddock"}}, extraDirs: []string{"operator/paddock"}, want: "config root"},
+		{name: "config traversal dependency", mount: "checkout", configDir: "config-link",
+			links: [][2]string{{"config-link", "checkout/subdir/../../operator/paddock"}}, extraDirs: []string{"checkout/subdir", "operator/paddock"}, want: "config root"},
+		{name: "config profiles target", mount: "profiles", links: [][2]string{{".config/paddock/profiles", "../../profiles"}}, want: "config profiles"},
+		{name: "config projects target", mount: "specs", links: [][2]string{{".config/paddock/projects", "../../specs"}}, want: "config projects"},
+		{name: "uncreated cache", mount: ".cache", want: "cache root"},
+		{name: "cache descendant", mount: ".cache/paddock/bin", want: "cache root"},
+		{name: "cache binaries target", mount: "binaries", links: [][2]string{{".cache/paddock/bin", "../../binaries"}}, want: "cache binaries"},
+		{name: "symlinked cache with uncreated suffix", mount: "cache-target", links: [][2]string{{".cache", "cache-target"}}, want: "cache root"},
+		{name: "symlinked cache path", mount: ".cache", links: [][2]string{{".cache/paddock", "../cache-target"}}, symlinkHome: true, extraDirs: []string{"cache-target"}, want: "cache root"},
+		{name: "uncreated run state", mount: ".local/state", want: "state root"},
+		{name: "run state descendant", mount: ".local/state/paddock/runs", want: "state root"},
+		{name: "run state target", mount: "runs", links: [][2]string{{".local/state/paddock/runs", "../../../runs"}}, want: "run state"},
+		{name: "symlinked run state", mount: "state-target", links: [][2]string{{".local/state", "../state-target"}}, want: "state root"},
+		{name: "symlinked Claude state", mount: "claude-target", links: [][2]string{{".claude", "claude-target"}}, want: "managed home state"},
+		{name: "symlinked Claude state file", mount: "claude-target", links: [][2]string{{".claude.json", "claude-target/state.json"}}, files: []string{"claude-target/state.json"}, want: "managed home state"},
+		{name: "dangling Claude state allowed when disjoint", mount: "checkout", links: [][2]string{{".claude.json", "missing/state.json"}}},
+		{name: "dangling Claude state overlap", mount: "checkout", links: [][2]string{{".claude.json", "checkout/state.json"}}, want: "overlaps managed home state"},
+		{name: "dangling Claude state traversal dependency", mount: "checkout",
+			links: [][2]string{{".claude.json", "checkout/missing/../../elsewhere/state.json"}}, want: "overlaps managed home state"},
+		{name: "separately symlinked transcripts", mount: "transcripts", links: [][2]string{{".claude/projects", "../transcripts"}}, want: "transcript root"},
+		{name: "dangling cache symlink", mount: "checkout", links: [][2]string{{".cache", "checkout/missing"}}, want: "resolve cache root"},
+		{name: "config sibling allowed", mount: "operator/checkout", configDir: "operator/paddock"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := testResolver(t, "", errors.New("no remote"))
+			if tc.symlinkHome {
+				home := r.Home
+				r.Home = filepath.Join(t.TempDir(), "home-link")
+				if err := os.Symlink(home, r.Home); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, dir := range append([]string{tc.mount}, tc.extraDirs...) {
+				if err := os.MkdirAll(filepath.Join(r.Home, dir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, file := range tc.files {
+				if err := os.WriteFile(filepath.Join(r.Home, file), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			configDir := filepath.Join(r.Home, ".config", "paddock")
+			if tc.configDir != "" {
+				configDir = filepath.Join(r.Home, tc.configDir)
+			}
+			for _, pair := range tc.links {
+				link := filepath.Join(r.Home, pair[0])
+				if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(pair[1], link); err != nil {
+					t.Fatal(err)
+				}
+			}
+			profiles := filepath.Join(configDir, "profiles")
+			if err := os.MkdirAll(profiles, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			body := fmt.Sprintf("engine = \"apple-container\"\n[workspaces.extra]\npath = %q\nmode = \"rw\"\n", "~/"+tc.mount)
+			if err := os.WriteFile(filepath.Join(profiles, "p.toml"), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.Root = config.Root{Dir: configDir}
+			p, err := r.Resolve(Options{Profile: "p", Spec: "afresh"})
+			if tc.want == "" {
+				if err != nil || !slices.ContainsFunc(p.Mounts, func(m plan.Mount) bool {
+					return m.Workspace == "extra" && !m.ReadOnly
+				}) {
+					t.Fatalf("expected writable named mount, got plan %v, error %v", p, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected error containing %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestNamedWorkspacesRejectActiveConfigTargets(t *testing.T) {
+	for _, file := range []string{"profiles/p.toml", "projects/dev.toml"} {
+		t.Run(file, func(t *testing.T) {
+			r, _ := testResolver(t, "", errors.New("no remote"))
+			r.Root.Dir = filepath.Join(r.Home, "config")
+			r.Source = RootSource{Root: r.Root}
+			checkout := filepath.Join(r.Home, "checkout")
+			for _, dir := range []string{checkout, filepath.Join(r.Root.Dir, "profiles"), filepath.Join(r.Root.Dir, "projects")} {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, data := range map[string]string{
+				"profiles/p.toml":   "engine = \"bwrap\"\n[workspaces.extra]\npath = \"~/checkout\"\nmode = \"rw\"\n",
+				"projects/dev.toml": "",
+			} {
+				path := filepath.Join(r.Root.Dir, name)
+				if name == file {
+					target := filepath.Join(checkout, filepath.Base(name))
+					if err := os.Symlink(target, path); err != nil {
+						t.Fatal(err)
+					}
+					path = target
+				}
+				if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := r.Resolve(Options{Profile: "p", Spec: "dev"}); err == nil || !strings.Contains(err.Error(), "overlaps config file") {
+				t.Fatalf("expected active config overlap for %s, got %v", file, err)
+			}
+		})
+	}
+}
+
+func TestNamedWorkspacesRejectCaseAliases(t *testing.T) {
+	r, _ := testResolver(t, "", errors.New("no remote"))
+	if err := os.MkdirAll(filepath.Join(r.Home, ".cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Home, ".CACHE")); errors.Is(err, os.ErrNotExist) {
+		t.Skip("test filesystem is case-sensitive")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	useProfile(t, r, "[workspaces.extra]\npath = \"~/.CACHE\"\nmode = \"rw\"\n")
+	_, err := r.Resolve(Options{Profile: "p", Spec: "afresh"})
+	if err == nil || !strings.Contains(err.Error(), "cache root") {
+		t.Fatalf("expected overlap with the not-yet-created cache, got %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(r.Home, "extra", "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	useProfile(t, r, `[workspaces.parent]
+path = "~/extra"
+[workspaces.child]
+path = "~/EXTRA/nested"`)
+	_, err = r.Resolve(Options{Profile: "p", Spec: "afresh"})
+	if err == nil || !strings.Contains(err.Error(), "overlaps workspace") {
+		t.Fatalf("expected overlap between named workspaces, got %v", err)
+	}
+}
+
+func TestPrimaryReadOnlyWorkspaceAllowsRedundantRoot(t *testing.T) {
+	r, _ := testResolver(t, "", errors.New("no remote"))
+	useProfile(t, r, "[workspace]\nreadonly = [\".\"]\n")
+	p, err := r.Resolve(Options{Profile: "p", Spec: "afresh"})
+	if err != nil || len(p.Mounts) == 0 || !p.Mounts[0].ReadOnly {
+		t.Fatalf("expected a read-only workspace, got plan %v, error %v", p, err)
+	}
+}
+
+func TestSetupIgnoresUnavailableNamedWorkspace(t *testing.T) {
+	r, ws := testResolver(t, "", errors.New("no remote"))
+	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	useProfile(t, r, "[workspace]\nmode = \"rw\"\n[workspaces.extra]\npath = \"~/missing\"\n")
+	opts := Options{Profile: "p", Spec: "afresh/scanner", Phase: plan.PhaseSetup}
+	if _, err := r.Resolve(opts); err != nil {
+		t.Fatalf("setup should ignore a missing named workspace: %v", err)
+	}
+	opts.Phase = plan.PhaseRun
+	if _, err := r.Resolve(opts); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("run should reject a missing named workspace, got %v", err)
 	}
 }
 

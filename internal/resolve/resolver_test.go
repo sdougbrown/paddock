@@ -702,6 +702,26 @@ path = "~/EXTRA/nested"`)
 	if err == nil || !strings.Contains(err.Error(), "overlaps workspace") {
 		t.Fatalf("expected overlap between named workspaces, got %v", err)
 	}
+
+	mount := filepath.Join(r.Home, "EXTRA")
+	profile := "[workspaces.extra]\npath = \"~/extra\"\nmode = \"rw\"\n"
+	for _, source := range []string{"mounts", "context"} {
+		t.Run(source, func(t *testing.T) {
+			readonly := fmt.Sprintf("[%s]\nreadonly = [%q]\n", source, mount)
+			spec := ""
+			if source == "context" {
+				spec = readonly
+				readonly = ""
+			}
+			useProfile(t, r, profile+readonly)
+			r.Source = fakeSource{specs: map[string]fakeSpec{"s": op(spec)}}
+			_, err := r.Resolve(Options{Profile: "p", Spec: "s"})
+			if err == nil || !strings.Contains(err.Error(), source+".readonly:") ||
+				!strings.Contains(err.Error(), "equals or contains the workspace") {
+				t.Fatalf("expected rejection of read-only alias from %s, got %v", source, err)
+			}
+		})
+	}
 }
 
 func TestPrimaryReadOnlyWorkspaceAllowsRedundantRoot(t *testing.T) {
@@ -757,12 +777,17 @@ func TestMountPathRules(t *testing.T) {
 		{"profile sibling of paddock bin", func(string) string { return "/opt/paddock2" }, false, ""},
 		{"profile below workspace", func(ws string) string { return filepath.Join(real(ws), "repo") }, false, ""},
 		{"spec below workspace", func(ws string) string { return filepath.Join(real(ws), "repo") }, true, ""},
+		{"profile unresolvable source", func(ws string) string { return filepath.Join(real(ws), "file", "child") }, false, ""},
+		{"spec unresolvable source", func(ws string) string { return filepath.Join(real(ws), "file", "child") }, true, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := fakeSource{specs: map[string]fakeSpec{"s": op("")}}
 			r, ws := testResolver(t, "", errors.New("no remote"))
 			r.Source = src
+			if err := os.WriteFile(filepath.Join(ws, "file"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 			path := tc.path(ws)
 			if tc.spec {
 				src.specs["s"] = op("[context]\nreadonly = [" + strconv.Quote(path) + "]\n")

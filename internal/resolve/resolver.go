@@ -334,8 +334,18 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 			if err := (plan.Mount{Host: p, Guest: p}).Check(); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
+			source, resolveErr := filepath.EvalSymlinks(p)
 			for _, root := range roots {
-				if containsPath(p, root) {
+				var contains bool
+				if resolveErr != nil {
+					_, contains = relInside(p, root)
+				} else {
+					contains, err = hostPathContains(source, root)
+					if err != nil {
+						return fmt.Errorf("%s: %w", key, err)
+					}
+				}
+				if contains {
 					return fmt.Errorf("%s: %q equals or contains the workspace %s", key, p, root)
 				}
 			}
@@ -364,16 +374,6 @@ func relInside(base, p string) (string, bool) {
 		return "", false
 	}
 	return rel, true
-}
-
-// containsPath reports whether dir equals or is an ancestor of target. A dir
-// that exists is compared through its symlink-resolved form.
-func containsPath(dir, target string) bool {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	_, ok := relInside(dir, target)
-	return ok
 }
 
 // readonlySubpath resolves ws/rel through symlinks and requires an existing

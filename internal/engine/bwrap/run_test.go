@@ -317,6 +317,9 @@ func TestRunCancelBeforeStartNeverStarts(t *testing.T) {
 	if logs := argvLogs(t, dir); len(logs) != 0 {
 		t.Errorf("bwrap started despite the cancellation: %q", logs)
 	}
+	if homes, err := filepath.Glob(filepath.Join(e.StateRoot, "runs", "*", "home")); err != nil || len(homes) != 0 {
+		t.Errorf("worker home after cancellation: %v, %v", homes, err)
+	}
 }
 
 // argvLogs collects the fake's per-invocation logs, in name order.

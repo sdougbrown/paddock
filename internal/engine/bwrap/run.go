@@ -70,6 +70,7 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	}
 	defer dirs.Remove()
 	home := filepath.Join(dirs.Root, "home")
+	defer os.RemoveAll(home)
 	// The transcript directory binds at its host path, so it must exist
 	// before bwrap starts; the home's projects symlink points at it.
 	// The config's transcript dir is the symlink target's parent, so the
@@ -195,10 +196,6 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	waitErr := cmd.Wait()
 	close(done)
 	wg.Wait()
-	// The run's home never carries state a later run needs, so it does not
-	// accumulate on disk.
-	os.RemoveAll(home)
-
 	code, err := runstage.ExitCode(waitErr)
 	if err != nil {
 		return 1, err

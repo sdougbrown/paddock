@@ -51,7 +51,11 @@
       "additionalProperties": false,
       "properties": {
         "cpus": {"type": "integer", "minimum": 0},
-        "memory": {"type": "string", "pattern": "^([0-9]+[KkMmGg])?$"}
+        "memory": {
+          "type": "string",
+          "pattern": "^([0-9]+[KkMmGg])?$",
+          "not": {"pattern": "[\\r\\n]"}
+        }
       }
     },
     "claude": {
@@ -71,7 +75,11 @@
         "required": ["path", "digest"],
         "properties": {
           "path": {"type": "string", "minLength": 1},
-          "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "not": {"pattern": "[\\r\\n]"}
+          }
         }
       }
     }

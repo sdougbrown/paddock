@@ -12,7 +12,11 @@
       "properties": {
         "dockerfile": {"type": "string"},
         "context": {"type": "string"},
-        "mise_sha256": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"}
+        "mise_sha256": {
+          "type": "string",
+          "pattern": "^(sha256:[0-9a-f]{64})?$",
+          "not": {"pattern": "[\\r\\n]"}
+        }
       },
       "if": {
         "anyOf": [

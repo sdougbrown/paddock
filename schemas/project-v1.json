@@ -34,7 +34,11 @@
       "additionalProperties": false,
       "required": ["bundle"],
       "properties": {
-        "bundle": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"}
+        "bundle": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "not": {"pattern": "[\\r\\n]"}
+        }
       }
     }
   }

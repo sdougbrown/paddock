@@ -19,6 +19,8 @@ In a Taplo-based editor, enable schema validation and put the schema comment at 
 version = 1
 ```
 
+The schemas require the canonical spelling of declared keys, such as `version`, even when the CLI accepts a case variant such as `Version`. This rule does not apply to user-chosen map keys, such as environment variable names.
+
 The schemas describe fields, types, and enums. They also check some rules within a single document:
 
 - A project `[setup]` needs both `command` and `inputs`. The command must start with a nonempty argument. Use `inputs = []` if setup needs no checkout inputs.

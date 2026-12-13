@@ -310,6 +310,7 @@ func TestSchemaAgainstResolver(t *testing.T) {
 		const allowlist = "network.policy='allowlist'\nnetwork.setup=['tools']\n"
 		const egress = "egress.tools=['example.org']\n"
 		const child = "extends='generic'\n"
+		const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 		profile := r.Root.ProfilePath(opts.Profile)
 		base := r.Root.SpecPath("generic")
 		leaf := r.Root.SpecPath("child")
@@ -331,6 +332,8 @@ func TestSchemaAgainstResolver(t *testing.T) {
 			{"integral TOML float is still a float", podman + "limits.cpus=1.0\n", cmd, child, "setup", "", "cannot decode TOML float", false},
 			{"string CPU", bwrap + "limits.cpus='0'\n", cmd, child, "setup", "profile", "cannot decode TOML string", false},
 			{"memory needs a unit", podman + "limits.memory='0'\n", cmd, child, "setup", "profile", "must look like", false},
+			{"memory with trailing LF", podman + "limits.memory=\"1G\\n\"\n", cmd, child, "setup", "profile", "limits.memory:", false},
+			{"bundle digest with trailing LF", podman + "botfiles.starter.path='/bundle'\nbotfiles.starter.digest=\"" + digest + "\\n\"\n", cmd, child, "run", "profile", `botfiles."starter": expected a binding name, path and sha256 digest`, false},
 			{"unknown engine", "engine='other'\nworkspace.mode='rw'\n", cmd, child, "setup", "profile", "is not supported", false},
 			{"missing engine", "workspace.mode='rw'\n", cmd, child, "setup", "profile", "is not supported", false},
 			{"unknown network policy", podman + "network.policy='other'\n", cmd, child, "setup", "profile", "network.policy:", false},
@@ -343,6 +346,8 @@ func TestSchemaAgainstResolver(t *testing.T) {
 			{"setup without command", bwrap, "", child, "setup", "", "defines no [setup] command", false},
 			{"both cache values empty", bwrap, "setup.cache_key=''\nsetup.cache_dir=''\n", child, "run", "", "", false},
 			{"cache without command", bwrap, key + dir, child, "run", "spec", "set without command", false},
+			{"key alone without command", bwrap, key, child, "run", "spec", "setup: cache_key/cache_dir set without command", false},
+			{"dir alone without command", bwrap, dir, child, "run", "spec", "setup: cache_key/cache_dir set without command", false},
 			{"cache with empty argv", bwrap, "setup.command=[]\n" + key + dir, child, "setup", "spec", "set without command", false},
 			{"legacy empty argv0", bwrap, "setup.command=['']\n", child, "setup", "", "", false},
 			{"key alone in setup", bwrap, cmd + key, child, "setup", "", "must be set together", false},
@@ -354,6 +359,8 @@ func TestSchemaAgainstResolver(t *testing.T) {
 			{"both documents define a command", bwrap, cmd + key, child + cmd + dir, "setup", "", "setup.command: already defined by a parent spec", false},
 			{"unclean cache path even in run", bwrap, cmd + key + "setup.cache_dir='/var/cache/paddock/tools/'\n", child, "run", "", "must be a clean absolute path strictly under", false},
 			{"image context without Dockerfile", bwrap, cmd + "image.context='src'\n", child, "setup", "spec", "image.context: set without image.dockerfile", false},
+			{"mise pin without Dockerfile", bwrap, "image.mise_sha256='" + digest + "'\n", child, "run", "spec", "image.mise_sha256: expected a sha256 digest and image.dockerfile", false},
+			{"mise pin with trailing LF", bwrap, "image.dockerfile='Dockerfile'\nimage.mise_sha256=\"" + digest + "\\n\"\n", child, "run", "spec", "image.mise_sha256: expected a sha256 digest and image.dockerfile", false},
 			{"spec credential source", bwrap, "env.TOKEN='file:token'\n", child, "run", "", "specs may only set literal env values", false},
 			{"profile hooks refused", bwrap + "[hooks]\n", cmd, child, "setup", "profile", "host hooks are not supported", false},
 			{"spec hooks refused", bwrap, cmd + "[hooks]\n", child, "setup", "spec", "host hooks are not supported", false},
@@ -411,7 +418,9 @@ func TestSchemaAgainstResolver(t *testing.T) {
 			editorReject       bool
 		}{
 			{"version only", "version=1\n", "", false},
+			{"case variant of version", "Version=1\n", "", true},
 			{"setup without checkout inputs", "version=1\n[setup]\ncommand=['true','']\ninputs=[]\n", "", false},
+			{"argv with CR and LF", "version=1\nsetup.command=[\"first\\n\",\"second\\r\\n\"]\nsetup.inputs=[]\n", "", false},
 			{"missing version", "", "version: expected 1", true},
 			{"unsupported version", "version=2\n", "version: expected 1", true},
 			{"string version", "version='1'\n", "invalid TOML syntax or field type", true},
@@ -423,6 +432,7 @@ func TestSchemaAgainstResolver(t *testing.T) {
 			{"wrong input element type", "version=1\nsetup.command=['true']\nsetup.inputs=[1]\n", "invalid TOML syntax or field type", true},
 			{"unknown tools manifest", "version=1\ntools.manifest='other.toml'\n", "tools.manifest: expected", true},
 			{"invalid bundle name", "version=1\nbotfiles.bundle='bad name'\n", "botfiles.bundle: expected", true},
+			{"bundle name with trailing LF", "version=1\nbotfiles.bundle=\"starter\\n\"\n", "botfiles.bundle: expected an operator binding name", true},
 			{"project engine refused", "version=1\nengine='podman'\n", "unknown key", true},
 			{"unknown nested key", "version=1\nsetup.command=['true']\nsetup.inputs=[]\nsetup.cache_dir='elsewhere'\n", "unknown key", true},
 			{"missing protection directory", "version=1\nprotect=['missing']\n", `protect "missing"`, false},

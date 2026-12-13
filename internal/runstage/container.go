@@ -16,7 +16,6 @@ import (
 
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
-	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // Finisher is a started watchdog; Finish tells it the run ended normally.
@@ -99,12 +98,8 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	if p.Workdir == "" {
 		return 1, errors.New("plan has no workdir")
 	}
-	name, err := NewRunName()
+	name, tdir, err := PreflightRun(p, ops.Home, ops.StateRoot, nil)
 	if err != nil {
-		return 1, err
-	}
-	tdir := resolve.RunTranscriptDir(ops.Home, p)
-	if err := resolve.CheckTrustMounts(ops.Home, p.Mounts, tdir, RunRoot(ops.StateRoot, name)); err != nil {
 		return 1, err
 	}
 	secrets, err := ResolveSecrets(p.Env, ops.Lookup)

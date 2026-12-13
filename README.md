@@ -34,11 +34,31 @@ The binaries are not notarized. `gh` and `curl` downloads carry no quarantine at
 
 - `paddock plan [flags] [-- command ...]` prints the resolved plan as JSON. `--phase run|setup` defaults to `run`; a setup plan takes no command.
 - `paddock run [flags] -- command ...` starts the command. `--verify` runs isolation checks instead and takes no command.
-- `paddock setup [flags]` runs the spec's setup command; it takes no command argument and needs a writable workspace.
+- `paddock setup [flags]` runs the resolved setup command; it takes no command argument and needs a writable workspace.
+- `paddock trust [--workspace <dir>] [--revoke]` approves the current project files or removes approval.
 - `paddock version` prints the version.
 - `paddock schema` prints paddock's command surface as one JSON document, in the [`cli-contract`](https://github.com/sdougbrown/cli-contract) v1 schema-document shape, so a consumer can read the surface as data instead of parsing help text.
 
 `paddock --help` (or `-h`, or bare `paddock`) lists the commands; `paddock <command> --help` lists a command's flags. `plan` does not start a VM; `run` and `setup` do.
+
+## Project manifests
+
+A workspace-root `paddock.toml` can supply project defaults without an operator spec:
+
+```toml
+version = 1
+tools.node = "22"
+setup.command = ["npm", "ci"]
+```
+
+Use `mise = "mise.toml"` or `mise = ".mise.toml"` instead of inline tools to use an existing config.
+`workspace.readonly` adds workspace subdirectories. `[env]` adds literal, non-secret values.
+Conflicting env names and setup commands are errors. Review the files before approving them.
+The profile's `project_trust` defaults to `"prompt"`; `"deny"` refuses projects and `"auto"` skips approval.
+Non-interactive launches need prior approval under `"prompt"`. `plan` never prompts.
+
+On the first `run` or `setup`, mise installs tools using setup network access. Bwrap needs mise on
+the host PATH. Subsequent launches mount the cached tools read-only and prepend their bins to PATH.
 
 ## Troubleshooting
 

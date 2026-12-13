@@ -64,6 +64,7 @@ Operational failures exit 1; usage errors exit 2.`,
 			newPlanCmd(),
 			newRunCmd(),
 			newSetupCmd(),
+			newTrustCmd(),
 			newVersionCmd(),
 		},
 	}
@@ -221,7 +222,7 @@ func newRunCmd() *clicontract.Command {
 			if err != nil {
 				return nil, err
 			}
-			eng, err := newEngine(p.Engine)
+			eng, err := launchEngine(ctx, p, stderr)
 			if err != nil {
 				return nil, err
 			}
@@ -245,7 +246,7 @@ func newRunCmd() *clicontract.Command {
 func newSetupCmd() *clicontract.Command {
 	cmd := &clicontract.Command{
 		Name:  "setup",
-		Short: "run the spec's setup command with the dependency cache mounted",
+		Short: "run the resolved setup command with the dependency cache mounted",
 		Positionals: []clicontract.Positional{
 			{Name: "command", Variadic: true},
 		},
@@ -265,7 +266,7 @@ func newSetupCmd() *clicontract.Command {
 			if err != nil {
 				return nil, err
 			}
-			eng, err := newEngine(p.Engine)
+			eng, err := launchEngine(ctx, p, stderr)
 			if err != nil {
 				return nil, err
 			}

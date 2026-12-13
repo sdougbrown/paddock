@@ -1,0 +1,75 @@
+package resolve
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"path/filepath"
+	"runtime"
+
+	"github.com/sdougbrown/paddock/internal/config"
+	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/trust"
+)
+
+func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c *config.Project) error {
+	prof.Workspace.Readonly = append(prof.Workspace.Readonly, c.Workspace.Readonly...)
+	for _, name := range sortedKeys(c.Env) {
+		_, profile := prof.Env[name]
+		_, spec := m.Env[name]
+		if profile || spec {
+			return fmt.Errorf("paddock.toml: env.%s already defined by profile or spec", name)
+		}
+		m.Env[name] = c.Env[name]
+	}
+	if err := mergeSetup(&m.Setup, c.Setup, "paddock.toml"); err != nil {
+		return err
+	}
+	digest, err := trust.Hash(p.Workspace, c)
+	if err != nil {
+		return err
+	}
+	pr := &plan.ProjectPlan{Manifest: filepath.Join(p.Workspace, "paddock.toml"), Digest: digest, Policy: prof.ProjectTrust, Summary: trust.Summary(c)}
+	p.Project = pr
+	switch pr.Policy {
+	case "auto":
+		pr.Trusted = true
+	case "prompt":
+		pr.Trusted, err = (trust.Store{StateRoot: StateRoot(r.Home)}).Approved(p.Workspace, digest)
+		if err != nil {
+			return err
+		}
+	}
+	if c.Mise == "" && len(c.Tools) == 0 {
+		return nil
+	}
+	data := c.MiseTOML
+	if c.Mise == "" {
+		var b bytes.Buffer
+		b.WriteString("[tools]\n")
+		for _, name := range sortedKeys(c.Tools) {
+			fmt.Fprintf(&b, "%q = %q\n", name, c.Tools[name])
+		}
+		data = b.Bytes()
+	}
+	target := "linux-" + runtime.GOARCH
+	switch p.Engine {
+	case "apple-container":
+		target = "linux-arm64"
+	case "bwrap":
+		target = runtime.GOOS + "-" + runtime.GOARCH
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n%s\n%s", target, data, c.MiseLock)
+	key := fmt.Sprintf("%x", h.Sum(nil)[:8])
+	host := filepath.Join(CacheRoot(r.Home), "tools", target, key)
+	guest := "/var/cache/paddock/tools"
+	if p.Engine == "bwrap" {
+		guest = host
+	}
+	t := &plan.ToolsPlan{Hash: key, Target: target, MiseTOML: data, MiseLock: c.MiseLock, CacheHost: host, CacheGuest: guest}
+	// An already installed toolchain doesn't need setup egress.
+	t.Network, t.NetworkError = network(prof, m, plan.PhaseSetup)
+	p.Tools = t
+	return nil
+}

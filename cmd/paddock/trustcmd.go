@@ -1,0 +1,98 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/sdougbrown/cli-contract"
+
+	"github.com/sdougbrown/paddock/internal/config"
+	"github.com/sdougbrown/paddock/internal/engine"
+	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
+	"github.com/sdougbrown/paddock/internal/runstage"
+	"github.com/sdougbrown/paddock/internal/trust"
+)
+
+func newTrustCmd() *clicontract.Command {
+	return &clicontract.Command{Name: "trust", Short: "approve or revoke a workspace's paddock.toml",
+		Flags: []clicontract.Flag{
+			{Name: "workspace", Kind: clicontract.String, Usage: "workspace directory (default: current directory)"},
+			{Name: "revoke", Kind: clicontract.Bool, Usage: "remove approval"},
+		},
+		Handle: func(_ context.Context, inv clicontract.Invocation, stderr io.Writer) (any, error) {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			ws, err := filepath.Abs(inv.Flags["workspace"])
+			if err != nil {
+				return nil, err
+			}
+			store := trust.Store{StateRoot: resolve.StateRoot(home)}
+			if inv.Bools["revoke"] {
+				return nil, store.Revoke(ws)
+			}
+			c, err := config.LoadProject(ws)
+			if err != nil {
+				return nil, err
+			}
+			if c == nil {
+				return nil, fmt.Errorf("no paddock.toml in %s", ws)
+			}
+			digest, err := trust.Hash(ws, c)
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintln(stderr, trust.Summary(c))
+			if err := store.Approve(ws, digest); err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(stderr, "Approved paddock.toml for %s\n", ws)
+			return nil, nil
+		}}
+}
+
+func launchEngine(ctx context.Context, p *plan.Plan, stderr io.Writer) (engine.Engine, error) {
+	if pr := p.Project; pr != nil && !pr.Trusted {
+		ws := p.Workspace
+		if pr.Policy == "deny" {
+			return nil, fmt.Errorf("profile %q denies paddock.toml in %s", p.Profile, ws)
+		}
+		out, ok := stderr.(*os.File)
+		if !ok || !runstage.IsTTY(os.Stdin) || !runstage.IsTTY(out) || !confirmProject(os.Stdin, stderr, ws, pr.Summary) {
+			return nil, fmt.Errorf("paddock.toml in %s is not approved; run: paddock trust --workspace %s", ws, ws)
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		store := trust.Store{StateRoot: resolve.StateRoot(home)}
+		if err := store.Approve(ws, pr.Digest); err != nil {
+			return nil, err
+		}
+		pr.Trusted = true
+	}
+	eng, err := newEngine(p.Engine)
+	if err != nil {
+		return nil, err
+	}
+	if p.Tools != nil {
+		if err := EnsureTools(ctx, eng, p, stderr); err != nil {
+			return nil, err
+		}
+	}
+	return eng, nil
+}
+
+func confirmProject(in io.Reader, out io.Writer, ws, summary string) bool {
+	fmt.Fprintf(out, "%s\nApprove paddock.toml for %s? [y/N] ", summary, ws)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	s := strings.ToLower(strings.TrimSpace(line))
+	return err == nil && (s == "y" || s == "yes")
+}

@@ -18,6 +18,8 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
+	Project   *ProjectPlan  `json:"project,omitempty"`
+	Tools     *ToolsPlan    `json:"tools,omitempty"`
 	Profile   string        `json:"profile"`
 	Spec      string        `json:"spec"`
 	SpecChain []string      `json:"spec_chain"`
@@ -39,6 +41,25 @@ type Plan struct {
 type BotfilesPlan struct {
 	Source  string `json:"source"`
 	Adapter string `json:"adapter,omitempty"`
+}
+
+type ProjectPlan struct {
+	Manifest string `json:"manifest"`
+	Digest   string `json:"digest"`
+	Trusted  bool   `json:"trusted"`
+	Policy   string `json:"-"`
+	Summary  string `json:"-"`
+}
+
+type ToolsPlan struct {
+	Hash               string   `json:"hash"`
+	Target             string   `json:"target"`
+	MiseTOML, MiseLock []byte   `json:"-"`
+	CacheHost          string   `json:"cache_host"`
+	CacheGuest         string   `json:"cache_guest"`
+	BinPaths           []string `json:"bin_paths,omitempty"`
+	Network            Network  `json:"-"`
+	NetworkError       error    `json:"-"`
 }
 
 // ImagePlan lists spec image layers, root first. The base image is implicit

@@ -20,7 +20,7 @@ const AgentShell = "/bin/bash"
 // and secrets. A later entry replaces an earlier one with the same name, in
 // the earlier one's position. An invalid extra or secret entry is an error
 // that names only its name, so a value never reaches an error.
-func AgentEnv(inherited []string, u User, extra, secrets []string) ([]string, error) {
+func AgentEnv(inherited []string, u User, extra, secrets []string, extraPath ...string) ([]string, error) {
 	var env []string
 	index := map[string]int{}
 	set := func(kv string) {
@@ -51,6 +51,9 @@ func AgentEnv(inherited []string, u User, extra, secrets []string) ([]string, er
 			return nil, fmt.Errorf("env name %q is not a valid environment name", name)
 		}
 		set(kv)
+	}
+	if len(extraPath) > 0 {
+		set("PATH=" + strings.Join(extraPath, ":") + ":" + strings.TrimPrefix(env[index["PATH"]], "PATH="))
 	}
 	return env, nil
 }

@@ -35,6 +35,7 @@ const (
 
 // Config is the full init configuration for one guest run.
 type Config struct {
+	ExtraPath   []string   `json:"extra_path,omitempty"`
 	Version     int        `json:"version"`
 	User        User       `json:"user"`
 	ProxyUID    int        `json:"proxy_uid"`

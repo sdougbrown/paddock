@@ -151,7 +151,7 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if err != nil {
 		return 1, err
 	}
-	env, err := initcfg.AgentEnv(inherited, u, st.Cfg.Env, lines)
+	env, err := initcfg.AgentEnv(inherited, u, st.Cfg.Env, lines, st.Cfg.ExtraPath...)
 	if err != nil {
 		return 1, err
 	}

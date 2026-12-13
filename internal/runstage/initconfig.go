@@ -78,6 +78,9 @@ func BuildInitConfig(p *plan.Plan, in InitInput) (*initcfg.Config, error) {
 			ErrorLog:  initcfg.LogDir + "/" + initcfg.ErrorLogName,
 		},
 	}
+	if p.Tools != nil {
+		cfg.ExtraPath = p.Tools.BinPaths
+	}
 	literals, secretRefs := SplitEnv(p.Env)
 	if len(secretRefs) > 0 {
 		cfg.Secrets = initcfg.SecretsPath

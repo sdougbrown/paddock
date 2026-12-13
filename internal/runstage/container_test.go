@@ -7,9 +7,18 @@ import (
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
-func TestContainerRejectsSharedInstance(t *testing.T) {
-	_, err := ContainerRun(t.Context(), &plan.Plan{Instance: &plan.InstancePlan{Key: "demo"}}, false, ContainerOps{EngineName: "podman"})
-	if err == nil || !strings.Contains(err.Error(), `--instance "demo"`) || !strings.Contains(err.Error(), "podman") {
-		t.Fatal(err)
+func TestSharedGuards(t *testing.T) {
+	p := &plan.Plan{Workdir: "/ws", Instance: &plan.InstancePlan{Key: "demo"}, Mounts: []plan.Mount{{Guest: "/ws"}}}
+	for verify, want := range map[bool]string{true: "--verify", false: "allow_shared_write"} {
+		_, err := ContainerRun(t.Context(), p, verify, ContainerOps{})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatal(err)
+		}
+	}
+	if (plan.Mount{Guest: "/run/paddock-workers"}).Check() == nil {
+		t.Fatal("reserved worker mount accepted")
+	}
+	if _, err := GuestMounts(&plan.Plan{}, MountLayout{WorkersDir: "/bad:path"}); err == nil {
+		t.Fatal("invalid worker mount accepted")
 	}
 }

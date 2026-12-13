@@ -7,29 +7,18 @@ import (
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
-// runSpec is everything `podman run` needs. It holds no secret values.
-type runSpec struct {
-	Name        string
-	TTY         bool
-	NetworkNone bool
-	CPUs        int
-	Memory      string
-	Mounts      []runstage.GuestMount
-	Workdir     string   // guest working directory
-	Env         []string // NAME=VALUE passed with -e
-	Entrypoint  string
-	Image       string
-	Args        []string // arguments after the image
+type runSpec = runstage.ContainerArgv
+
+func (e *Engine) execArgv(name string, tty bool, env, args []string) []string {
+	return runstage.ExecArgv(e.invocation(), name, tty, env, args)
 }
 
 // runArgv builds the argument vector for `podman run`. label=disable keeps
 // the bind mounts readable on SELinux-enforcing hosts; sig-proxy=false keeps
 // signal delivery single-sourced in forwardSignals.
 func (e *Engine) runArgv(s runSpec) []string {
-	a := append(e.invocation(), "run", "--rm", "-i")
-	if s.TTY {
-		a = append(a, "-t")
-	}
+	a := append(e.invocation(), "run", "--rm")
+	a = runstage.RunIO(a, s)
 	a = append(a, "--init", "--name", s.Name,
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"--security-opt", "label=disable", "--sig-proxy=false")

@@ -7,19 +7,10 @@ import (
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
-// runSpec is everything `docker run` needs. It holds no secret values.
-type runSpec struct {
-	Name        string
-	TTY         bool
-	NetworkNone bool
-	CPUs        int
-	Memory      string
-	Mounts      []runstage.GuestMount
-	Workdir     string   // guest working directory
-	Env         []string // NAME=VALUE passed with -e
-	Entrypoint  string
-	Image       string
-	Args        []string // arguments after the image
+type runSpec = runstage.ContainerArgv
+
+func (e *Engine) execArgv(name string, tty bool, env, args []string) []string {
+	return runstage.ExecArgv([]string{e.bin()}, name, tty, env, args)
 }
 
 // runArgv builds the argument vector for `docker run`. sig-proxy=false keeps
@@ -27,10 +18,8 @@ type runSpec struct {
 // user-namespace mode to select and no SELinux label flag to pass: Docker's
 // own defaults apply, and paddock-init drops privileges inside the container.
 func (e *Engine) runArgv(s runSpec) []string {
-	a := append([]string{e.bin()}, "run", "--rm", "-i")
-	if s.TTY {
-		a = append(a, "-t")
-	}
+	a := append([]string{e.bin()}, "run", "--rm")
+	a = runstage.RunIO(a, s)
 	a = append(a, "--init", "--name", s.Name,
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW", "--sig-proxy=false")
 	if s.NetworkNone {

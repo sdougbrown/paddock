@@ -46,6 +46,12 @@ const (
 func Main(args []string) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case initcfg.HoldRole, initcfg.ExecRole, initcfg.SignalRole:
+			if err := sharedMain(args); err != nil {
+				fmt.Fprintln(os.Stderr, "paddock-init:", err)
+				return ExitInit
+			}
+			return 0
 		case ProxyRole:
 			err := sniproxy.RunChild()
 			fmt.Fprintln(os.Stderr, "paddock-init: proxy:", err)

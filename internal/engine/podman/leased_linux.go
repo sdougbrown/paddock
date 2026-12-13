@@ -36,8 +36,7 @@ func runLeasedWatchdog(args []string, claim engine.ClaimRuntime) int {
 	if err != nil {
 		return 2
 	}
-	inv := e.invocation()
-	client := exec.Command(inv[0], append(inv[1:], args[4:]...)...)
+	client := e.command(context.Background(), args[4:]...)
 	client.Stdin, client.Stdout, client.Stderr = os.Stdin, os.Stdout, os.Stderr
 	// Do not leave a live client holding streams if the watchdog is killed.
 	// Linux ties Pdeathsig to this thread, so keep it until Wait completes.

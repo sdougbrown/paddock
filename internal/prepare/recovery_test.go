@@ -201,3 +201,70 @@ func TestCatalogVisibleCommitRetainsOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRuntimeClaimAfterUncertainCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		blockConfirmation bool
+	}{
+		{name: "reconfirm before allowing activation"},
+		{name: "retain pins if confirmation fails", blockConfirmation: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Store{Home: t.TempDir()}
+			g, pin, err := s.Ensure(t.Context(), toolKey("image"), false, "podman", produce("ready"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage, err := pin.Stage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			fault := errors.New("directory sync failed after claim rename")
+			const metadata = "locks/metadata"
+			claim := *pin
+			claim.store.afterRename = func(root *os.Root) error {
+				if tc.blockConfirmation {
+					// Make the metadata lock fail its private-file check until the claim returns.
+					if err := root.Chmod(metadata, 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return fault
+			}
+			const watchdog = "watchdog"
+			err = claim.arm(watchdog, "podman")
+			if tc.blockConfirmation {
+				if !errors.Is(err, ErrCommitUncertain) || !errors.Is(err, fault) {
+					t.Fatalf("unconfirmed claim must not be acknowledged: %v", err)
+				}
+				if err := os.Chmod(filepath.Join(s.path(), metadata), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := pin.Abort(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("claim with a recoverable sync error was not acknowledged: %v", err)
+				}
+				owner := runtimeOwner{pin, watchdog}
+				if err := owner.Activate(); err != nil {
+					t.Fatal(err)
+				}
+				if err := owner.Complete(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.Collect(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{g.Host, stage} {
+				_, err := os.Stat(path)
+				if tc.blockConfirmation && err != nil || !tc.blockConfirmation && !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("after GC, stat %s: %v (want retained: %t)", path, err, tc.blockConfirmation)
+				}
+			}
+		})
+	}
+}

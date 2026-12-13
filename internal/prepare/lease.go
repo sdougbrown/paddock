@@ -138,7 +138,7 @@ func (o runtimeOwner) Complete() error {
 }
 
 func (l *Lease) arm(owner, name string) error {
-	return l.update(func(r *leaseRecord) error {
+	err := l.update(func(r *leaseRecord) error {
 		if owner == "" || r.Phase != pending || r.Watchdog != "" {
 			return errors.New("prepared lease cannot be armed")
 		}
@@ -148,6 +148,20 @@ func (l *Lease) arm(owner, name string) error {
 		r.Watchdog = owner
 		return nil
 	})
+	if !errors.Is(err, ErrCommitUncertain) {
+		return err
+	}
+	// Reuse the metadata transaction's durability barrier without rewriting
+	// the claim. Only the same pending claim permits launch after uncertainty.
+	if confirmErr := l.update(func(r *leaseRecord) error {
+		if r.Phase != pending || r.Engine != name || r.Watchdog != owner || r.Settled {
+			return errors.New("prepared runtime claim could not be confirmed")
+		}
+		return errCatalogUnchanged
+	}); confirmErr != nil {
+		return errors.Join(err, confirmErr)
+	}
+	return nil
 }
 
 func (l *Lease) Close() error {

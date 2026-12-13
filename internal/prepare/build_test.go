@@ -2,6 +2,7 @@ package prepare
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -159,6 +160,20 @@ func (f prepFake) PinnedImage(context.Context, string) (engine.Image, error) {
 }
 func (f prepFake) Run(_ context.Context, p *plan.Plan, o engine.Options) (int, error) {
 	return f.run(p, o)
+}
+
+func TestPreparationFailurePreservesHostCause(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	r := fixtureReview(t, root, t.TempDir(), home, "mise.toml", manifest, "", "", "")
+	fake := prepFake{run: func(_ *plan.Plan, o engine.Options) (int, error) {
+		fmt.Fprintln(o.Preparation.Stderr, "private guest diagnostic")
+		return 1, fmt.Errorf("watchdog startup: %w", context.Canceled)
+	}}
+	b := Builder{Store: Store{Home: home}, Config: config.Root{Dir: root}, Runtime: fake}
+	_, err := b.Prepare(t.Context(), r.Review, false)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "watchdog startup") || strings.Contains(err.Error(), "private guest diagnostic") {
+		t.Fatalf("expected host failure without guest output: %v", err)
+	}
 }
 
 func TestPrepPlanAuthority(t *testing.T) {

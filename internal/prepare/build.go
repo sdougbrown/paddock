@@ -183,7 +183,7 @@ func (b Builder) run(ctx context.Context, p *plan.Plan, image engine.Image, l *L
 	}
 	code, err := b.Runtime.Run(ctx, p, engine.Options{Preparation: &engine.Preparation{Image: image, Lease: l, Stdout: stdout, Stderr: stderr}})
 	if err != nil {
-		return fmt.Errorf("%s preparation could not complete; see private log for %s", step, l.Runtime())
+		return fmt.Errorf("%s preparation (%s): %w", step, l.Runtime(), err)
 	}
 	if code != 0 {
 		return fmt.Errorf("%s preparation exited %d; see private log for %s", step, code, l.Runtime())

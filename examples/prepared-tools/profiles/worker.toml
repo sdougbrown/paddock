@@ -1,0 +1,10 @@
+engine = "bwrap"
+
+[workspace]
+mode = "ro"
+
+[network]
+policy = "none"
+
+[workspaces.tools]
+path = "~/.cache/paddock-tools"

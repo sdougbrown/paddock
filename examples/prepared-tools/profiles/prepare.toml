@@ -1,0 +1,7 @@
+engine = "bwrap"
+
+[workspace]
+mode = "rw"
+
+[network]
+policy = "none"

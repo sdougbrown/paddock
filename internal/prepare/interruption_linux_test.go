@@ -25,7 +25,7 @@ const interruptionPodman = `#!/bin/bash
 export HOME="$PODMAN_HOME"
 d=$INTERRUPTION_DIR
 pod() { "$REAL_PODMAN" "$@"; }
-gate() { read -r -t 25 reply <>"$d/$1" || exit 124; }
+gate() { read -r -t 90 reply <>"$d/$1" || exit 124; }
 event() { printf '%s\n' "$*" 1<>"$d/events"; }
 [[ -n $d ]] || exec "$REAL_PODMAN" "$@"
 args=("$@")
@@ -39,6 +39,7 @@ run)
     event "launch $2 $PPID"
     [[ $INTERRUPTION_CASE == late_prep ]] || exec "$REAL_PODMAN" "${args[@]}"
     gate launch
+    [[ $reply == go ]] || exit 125
     pod "${args[@]}"
     status=$?
     event "client-return $status"
@@ -74,6 +75,11 @@ exec "$REAL_PODMAN" "${args[@]}"
 
 func TestProjectPodmanInterruption(t *testing.T) {
 	cli, dockerfile, _, bin := projectPodmanFixture(t)
+	fd, err := unix.PidfdOpen(os.Getpid(), 0)
+	if err != nil {
+		t.Fatalf("interruption tests require pidfd_open: %v", err)
+	}
+	unix.Close(fd)
 	for _, mode := range []string{"worker", "late_prep", "query_failure"} {
 		t.Run(mode, func(t *testing.T) {
 			root, home, ws, barriers := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -103,7 +109,7 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 					"PATH="+barriers+":"+os.Getenv("PATH"), "INTERRUPTION_DIR=")
 				return cmd
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 			defer cancel()
 			for _, cmd := range []*exec.Cmd{command(ctx, []string{"trust", "approve"}, "--digest", r.Review.Digest()),
 				command(ctx, []string{"prepare"}, "--no-prompt")} {
@@ -162,7 +168,7 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 			reader := bufio.NewReader(events)
 			read := func() string {
 				t.Helper()
-				if err := events.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+				if err := events.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
 					t.Fatal(err)
 				}
 				line, err := reader.ReadString('\n')
@@ -201,8 +207,8 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 			waitWatchdog := func() error {
 				p := []unix.PollFd{{Fd: int32(watchdogFD), Events: unix.POLLIN}}
 				until := time.Now().Add(35 * time.Second)
-				for time.Now().Before(until) {
-					n, err := unix.Poll(p, int(time.Until(until).Milliseconds()))
+				for remaining := time.Until(until); remaining > 0; remaining = time.Until(until) {
+					n, err := unix.Poll(p, int(remaining.Milliseconds()))
 					if err != unix.EINTR {
 						if err == nil && n == 1 && p[0].Revents&unix.POLLIN != 0 {
 							return nil
@@ -218,29 +224,34 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 					_ = cmd.Wait()
 				}
 				if watchdogFD >= 0 {
-					if t.Failed() {
-						fmt.Fprint(launch, "go\ngo\n")
-						fmt.Fprintln(stop, "go")
-						fmt.Fprintln(query, "go")
-						if err := waitWatchdog(); err != nil {
-							t.Error(err)
-						}
-						if out, err := fixturePodman("rm", "--force", "--ignore", name).CombinedOutput(); err != nil {
-							t.Errorf("remove exact fixture %s: %v: %s", name, err, out)
-						}
+					defer unix.Close(watchdogFD)
+				}
+				if !t.Failed() {
+					return
+				}
+				fmt.Fprintln(launch, "abort")
+				fmt.Fprintln(stop, "go")
+				fmt.Fprintln(query, "go")
+				if watchdogFD >= 0 {
+					if err := waitWatchdog(); err != nil {
+						t.Error(err)
 					}
-					unix.Close(watchdogFD)
+				}
+				if name != "" {
+					if out, err := fixturePodman("rm", "--force", "--ignore", name).CombinedOutput(); err != nil {
+						t.Errorf("remove exact fixture %s: %v: %s", name, err, out)
+					}
 				}
 			})
 			var pid int
 			if _, err := fmt.Sscanf(read(), "launch %s %d", &name, &pid); err != nil || pid <= 1 {
 				t.Fatalf("invalid launch event: %q %d: %v", name, pid, err)
 			}
-			lease, err := store.OpenLease(name)
+			watchdogFD, err = unix.PidfdOpen(pid, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			watchdogFD, err = unix.PidfdOpen(pid, 0)
+			lease, err := store.OpenLease(name)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -41,9 +41,12 @@ The binaries are not notarized. `gh` and `curl` downloads carry no quarantine at
 
 `paddock --help` (or `-h`, or bare `paddock`) lists the commands; `paddock <command> --help` lists a command's flags. `plan` does not start a VM; `run` and `setup` do.
 
-Use `--instance <key>` with `plan` or `run` to group compatible bwrap workers.
+Use `--instance <key>` with `plan` or `run` to group compatible workers on
+`podman`, `docker`, `apple-container`, or `bwrap`.
 Each gets a private home. Writable mounts require `allow_shared_write = true`
 in the profile's [`[instance]` section](docs/config.md#shared-instances).
+Set `idle_ttl = "5m"` there to keep a container available for reuse for five
+minutes after the last worker exits. Bwrap retains only the instance metadata.
 `paddock instance ls` lists workers by instance; `paddock instance stop <key>`
 or `paddock instance stop --all` stops them.
 

@@ -66,7 +66,7 @@ Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt
 ## Shared instances
 
 `plan --instance <key>` shows the compatibility fingerprint. `run --instance <key>`
-starts or joins a group of bwrap workers with the same profile, workspace, mounts,
+starts or joins a group of workers with the same profile, workspace, mounts,
 image, Claude settings, network, limits and tools. Commands and homes stay private;
 workspace edits are visible to all workers. Setup does not accept `--instance`.
 Keys start with an ASCII letter or digit, may also contain `.`, `_` and `-`, and
@@ -79,10 +79,17 @@ idle_ttl = "0s"
 ```
 
 Set `allow_shared_write = true` to permit writable mounts, including named workspaces.
-`idle_ttl` is a non-negative Go duration (for example `5m`). It keeps the contract,
-not a process, after the last worker exits. Expiry is checked on join or listing.
-Use `paddock instance ls` for JSON status and `paddock instance stop <key>` or
-`paddock instance stop --all` to signal workers and remove state.
+`idle_ttl` is a non-negative Go duration. By default the last worker tears down
+the instance immediately. With `idle_ttl = "5m"`, `podman`, `docker`, and
+`apple-container` keep the shared container running for up to five idle minutes.
+A compatible worker reuses it with a fresh home. The timer restarts when the
+last worker exits again. A one-shot process stops the container at expiry.
+`bwrap` uses separate namespaces and retains only the compatibility metadata;
+joining or listing checks expiry.
+
+Use `paddock instance ls` for JSON status, including worker counts and idle times.
+`paddock instance stop <key>` or `paddock instance stop --all` stops containers
+or signals bwrap workers and removes instance state without waiting for expiry.
 
 ## Portable Botfiles
 

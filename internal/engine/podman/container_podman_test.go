@@ -20,21 +20,22 @@ import (
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
-func TestPodmanRealSharedInstance(t *testing.T) {
+func sharedFixture(t *testing.T) (func() *Engine, plan.Plan) {
+	t.Helper()
 	if os.Getenv("PADDOCK_PODMAN_TESTS") != "1" || os.Getenv("PADDOCK_BUILD_TESTS") != "1" || os.Getenv("PADDOCK_PODMAN_SUDO") == "1" {
 		t.Skip("requires rootless podman and build tests")
 	}
 	home := t.TempDir()
 	state := filepath.Join(home, "state")
 	ws := t.TempDir()
-	bin := filepath.Join(home, "paddock-init")
+	bin := filepath.Join(home, "paddock")
 	build := exec.Command("go", "build", "-o", bin, "../../../cmd/paddock")
 	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	makeEngine := func() *Engine {
-		return &Engine{Home: home, StateRoot: state, Getenv: func(k string) string {
+		return &Engine{Home: home, StateRoot: state, selfExe: bin, Getenv: func(k string) string {
 			if k == "PADDOCK_INIT" {
 				return bin
 			}
@@ -42,6 +43,60 @@ func TestPodmanRealSharedInstance(t *testing.T) {
 		}}
 	}
 	p := plan.Plan{Engine: "podman", Workspace: ws, Workdir: ws, Mounts: []plan.Mount{{Host: ws, Guest: ws, ReadOnly: true}}, Network: plan.Network{Policy: "none"}, Instance: &plan.InstancePlan{Key: "cold", AllowSharedWrite: true}, Botfiles: &plan.BotfilesPlan{Source: "../../../examples/botfiles", Adapter: "poo"}}
+	return makeEngine, p
+}
+
+func TestPodmanRealSharedInstanceIdleTTL(t *testing.T) {
+	makeEngine, p := sharedFixture(t)
+	if os.Geteuid() == 0 {
+		t.Skip("requires rootless podman")
+	}
+	p.Instance.IdleTTL = "2s"
+	e := makeEngine()
+	store := instance.Store{StateRoot: e.StateRoot}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	run := func(script string) string {
+		t.Helper()
+		p.Argv = []string{"sh", "-ec", script}
+		if code, err := e.Run(ctx, &p, engine.Options{}); err != nil || code != 0 {
+			t.Fatalf("worker: %d %v", code, err)
+		}
+		list, err := store.List()
+		if err != nil || len(list) != 1 || list[0].ActiveWorkers != 0 || list[0].IdleSince == nil || !e.isRunning(list[0].Container) {
+			t.Fatalf("expected idle running holder: %+v %v", list, err)
+		}
+		name := list[0].Container
+		t.Cleanup(func() {
+			if e.isRunning(name) {
+				_ = e.StopContainer(name)
+			}
+		})
+		return name
+	}
+	name := run(`touch "$HOME/first"`)
+	if got := run(`test ! -e "$HOME/first"; sleep 3; test -s "$HOME/.config/poo/AGENTS.md"`); got != name {
+		t.Fatalf("holder changed: %s -> %s", name, got)
+	}
+	dir := filepath.Join(e.StateRoot, "instances", p.Instance.Key)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, err := os.Stat(dir)
+		var exit *exec.ExitError
+		exists := exec.CommandContext(ctx, "podman", "container", "exists", name).Run()
+		if errors.Is(err, os.ErrNotExist) && errors.As(exists, &exit) && exit.ExitCode() == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expiry timeout: stat=%v container exists=%v", err, exists)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestPodmanRealSharedInstance(t *testing.T) {
+	makeEngine, p := sharedFixture(t)
+	state, ws := makeEngine().StateRoot, p.Workspace
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()

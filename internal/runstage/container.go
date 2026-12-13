@@ -30,10 +30,9 @@ type Finisher interface{ Finish() }
 type ContainerOps struct {
 	// EngineName is the plan engine this runtime serves; the plan check and
 	// the start error name it.
-	EngineName        string
-	Preparation       *engine.Preparation
-	ConfirmAbsent     func(name string) error
-	ClientExitSettled func(code int) bool
+	EngineName    string
+	Preparation   *engine.Preparation
+	ConfirmAbsent func(name string) error
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
 	// Test hooks: a non-empty TestImage skips image builds and the
@@ -301,11 +300,11 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	close(done)
 	wg.Wait()
 	if prep != nil {
-		// A signaled sudo client might leave the actual Podman client alive.
+		// An interrupted client is not proof that its runtime is gone.
 		settled = waitErr == nil
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
-				settled = ws.Exited() && ops.ClientExitSettled(ws.ExitStatus())
+				settled = ws.Exited()
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package podman
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -10,16 +11,25 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 )
 
-func clientExitSettled(code int, sudo bool) bool { return !sudo || code < 128 }
+func (e Engine) forPreparation() (Engine, error) {
+	if e.Sudo || os.Geteuid() == 0 {
+		return Engine{}, errors.New("preparation requires direct rootless Podman with a controlled configuration")
+	}
+	e.preparation = true
+	return e, nil
+}
 
 // PinnedImage resolves only existing local images. Subsequent runs pass the
 // immutable ID to Podman rather than looking up the tag again.
 func (e Engine) PinnedImage(ctx context.Context, tag string) (engine.Image, error) {
-	e.local = true
+	e, err := e.forPreparation()
+	if err != nil {
+		return engine.Image{}, err
+	}
 	out, err := e.cliOutput(ctx, "info", "--format", "{{.Host.Security.Rootless}} {{.Version.Version}}")
 	runtime := strings.Fields(string(out))
-	if err != nil || len(runtime) != 2 || runtime[0] != "false" {
-		return engine.Image{}, errors.New("preparation requires a known rootful Podman runtime")
+	if err != nil || len(runtime) != 2 || runtime[0] != "true" {
+		return engine.Image{}, errors.New("preparation requires a known rootless Podman runtime")
 	}
 	out, err = e.cliOutput(ctx, "image", "inspect", "--format", "{{.Id}} {{.Os}} {{.Architecture}}", tag)
 	parts := strings.Fields(string(out))
@@ -30,7 +40,7 @@ func (e Engine) PinnedImage(ctx context.Context, tag string) (engine.Image, erro
 	if !config.ValidDigest(id) {
 		return engine.Image{}, errors.New("invalid immutable operator image identity")
 	}
-	return engine.Image{ID: id, OS: parts[1], Arch: parts[2], ABI: "podman/" + runtime[1]}, nil
+	return engine.Image{ID: id, OS: parts[1], Arch: parts[2], ABI: "podman/rootless/keep-id/" + runtime[1]}, nil
 }
 
 func (e *Engine) confirmAbsent(name string) error {

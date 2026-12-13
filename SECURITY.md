@@ -30,14 +30,15 @@ target, and operator prep capabilities. It is not a code audit or proof of sandb
 build refuses all project provisioning requests on `run`, regardless of the grant state.
 
 Internal executable preparation supports the vetted Linux amd64 mise HTTP single-file backend
-under rootful Podman. It stages only verified operator-local source bytes and the reviewed
+under direct rootless Podman. It stages only verified operator-local source bytes and the reviewed
 inputs, and uses an immutable local operator image. Setup gets a separate sandbox with only
 its snapshot, read-only tools and a fresh output; the run's workspace, credentials, and network
 policy are not carried over. Published outputs are mounted read-only at their install paths.
 Uncertain teardown retains the generation and staging rather than making them collectible.
 This is not support for online installation, arbitrary mise backends, or Apple/Bubblewrap prep.
-Podman preparation disables automatic host mounts, OCI hooks and health checks. It refuses to
-launch if the local Podman does not support those controls.
+Podman preparation replaces both process configuration sources with empty files and disables
+automatic host mounts, OCI hooks and health checks. It refuses sudo and does not fall back if
+local Podman cannot enforce those controls.
 
 Ordinary launches refuse direct or writable binds of the prepared store. An allowed read-only
 parent bind masks only the store subdirectory in the guest, not its siblings. Bubblewrap applies

@@ -25,17 +25,17 @@ import (
 // arguments before it handles them; otherwise the watchdog never signals
 // readiness and Run fails.
 type Engine struct {
-	Bin       string // podman CLI; default "podman"
-	Sudo      bool   // run every podman command through sudo
-	Home      string // default: the user's home directory
-	StateRoot string // default: <home>/.local/state/paddock
-	CacheRoot string // default: resolve.CacheRoot(home)
-	Stdin     *os.File
-	Stdout    io.Writer
-	Stderr    io.Writer
-	Debug     bool
-	Getenv    func(string) string
-	local     bool
+	Bin         string // podman CLI; default "podman"
+	Sudo        bool   // run every podman command through sudo
+	Home        string // default: the user's home directory
+	StateRoot   string // default: <home>/.local/state/paddock
+	CacheRoot   string // default: resolve.CacheRoot(home)
+	Stdin       *os.File
+	Stdout      io.Writer
+	Stderr      io.Writer
+	Debug       bool
+	Getenv      func(string) string
+	preparation bool
 
 	// Test hooks: a non-empty testImage skips image builds and the
 	// paddock-init mount and runs testEntrypoint with testArgs instead.
@@ -104,8 +104,13 @@ func (e *Engine) invocation() []string {
 	if e.Sudo {
 		a = []string{"sudo", e.bin()}
 	}
-	if !e.Sudo || e.local {
+	if !e.Sudo {
 		a = append(a, "--remote=false")
+	}
+	if e.preparation {
+		// Override both sources: the override file is loaded even when the
+		// main config is set. Use the same configuration for runtime teardown.
+		a = append([]string{"/usr/bin/env", "CONTAINERS_CONF=/dev/null", "CONTAINERS_CONF_OVERRIDE=/dev/null"}, a...)
 	}
 	return a
 }

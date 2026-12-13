@@ -42,12 +42,8 @@ func TestProjectProvisionPodman(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build init: %v\n%s", err, out)
 	}
-	sudo := os.Getenv("PADDOCK_PODMAN_SUDO") == "1"
 	pod := func(args ...string) *exec.Cmd {
-		if sudo {
-			return exec.Command("sudo", append([]string{"-n", "podman"}, args...)...)
-		}
-		return exec.Command("podman", args...)
+		return exec.Command("podman", append([]string{"--remote=false"}, args...)...)
 	}
 	layer := t.TempDir()
 	dockerfile := "ARG PADDOCK_PARENT\nFROM ${PADDOCK_PARENT}\nCOPY --chmod=0755 mise /usr/local/bin/mise\nENV SECRET=ambient-image-value MISE_OFFLINE=0\nLABEL paddock-prep-fixture=" + filepath.Base(filepath.Dir(layer)) + "\n"
@@ -82,7 +78,17 @@ func TestProjectProvisionPodman(t *testing.T) {
 			put(t, filepath.Join(root, "layer", "mise"), string(bin), 0700)
 			companion := filepath.Join(t.TempDir(), "sentinel")
 			put(t, companion, "untouched", 0600)
+			preconf, override := filepath.Join(root, "ambient.conf"), filepath.Join(root, "override.conf")
+			put(t, preconf, fmt.Sprintf("[containers]\nvolumes=[%q,{append=true}]\n", companion+":/configured-sentinel:ro"), 0600)
+			put(t, override, fmt.Sprintf("[containers]\nvolumes=[%q]\n", companion+":/override-sentinel:ro"), 0600)
+			t.Setenv("CONTAINERS_CONF", preconf)
+			t.Setenv("CONTAINERS_CONF_OVERRIDE", override)
+			if out, err := pod("--default-mounts-file=/dev/null", "run", "--rm", "--pull=never", "--network=none", tag,
+				"/bin/sh", "-ec", `test -f /configured-sentinel && test -f /override-sentinel`).CombinedOutput(); err != nil {
+				t.Fatalf("ambient config control: %v\n%s", err, out)
+			}
 			setup := fmt.Sprintf(`test -z "${SECRET+x}" && test ! -e %q && test ! -e %q &&
+test ! -e /configured-sentinel && test ! -e /override-sentinel &&
 ! touch /paddock/prep/input/mutated && ! touch /paddock/prep/source/mutated &&
 ! touch "$(dirname "$(command -v fixture)")/mutated" &&
 test "$(ls /sys/class/net)" = lo && test -z "$(cat)" &&
@@ -97,7 +103,7 @@ printf '#!%%s\n' "$(command -v fixture)" > "$PADDOCK_OUTPUT/stable" && chmod 700
 			r := fixtureReview(t, root, ws, home, name, m, cfg, "[network]\npolicy='host'\n", "dockerfile='layer/Dockerfile'\n")
 			r.Env = []plan.EnvVar{{Name: "SECRET", Ref: "SECRET", Source: plan.SourceEnv}}
 			r.Mounts = append(r.Mounts, plan.Mount{Host: companion, Guest: companion})
-			e := &podman.Engine{Sudo: sudo, Home: home, Getenv: func(k string) string {
+			e := &podman.Engine{Home: home, Getenv: func(k string) string {
 				switch k {
 				case "PADDOCK_INIT":
 					return initBin

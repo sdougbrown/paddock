@@ -26,8 +26,10 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 		if prep.Lease == nil {
 			return 1, errors.New("preparation requires a lease")
 		}
-		copy := *e
-		copy.local = true
+		copy, err := e.forPreparation()
+		if err != nil {
+			return 1, err
+		}
 		e = &copy
 		stage, err := prep.Lease.Stage()
 		if err != nil {
@@ -45,7 +47,6 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 		}
 		ops.Preparation = prep
 		ops.ConfirmAbsent = e.confirmAbsent
-		ops.ClientExitSettled = func(code int) bool { return clientExitSettled(code, e.Sudo) }
 		ops.EnsureImages = func(context.Context, *plan.Plan) (string, string, string, error) {
 			return e.stageInit(prep.Image.ID)
 		}

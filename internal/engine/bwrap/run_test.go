@@ -44,6 +44,26 @@ func testPlan(home, ws string) *plan.Plan {
 	}
 }
 
+func TestBotfilesCannotCoverManagedSettings(t *testing.T) {
+	home, ws := t.TempDir(), t.TempDir()
+	bin, _ := fakeBwrap(t)
+	e := &Engine{Bin: bin, Home: home, StateRoot: filepath.Join(home, "state")}
+	p := testPlan(home, ws)
+	p.Env = nil
+	p.Claude = plan.ClaudePlan{Enabled: true, ManagedSettings: []byte(`{"deny":true}`)}
+	p.Botfiles = &plan.BotfilesPlan{Source: ws}
+	dir := filepath.Join(ws, "shared/.claude")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Run(t.Context(), p, engine.Options{}); err == nil || !strings.Contains(err.Error(), `collision at ".claude/settings.json"`) {
+		t.Fatalf("Run error = %v; want settings collision", err)
+	}
+}
+
 // envLines splits an env dump into full lines, so assertions cannot match a
 // suffix of a longer variable's value.
 func envLines(t *testing.T, dump string) []string {

@@ -316,6 +316,89 @@ func TestBuildInitConfigRejectsSeedOverManagedSettings(t *testing.T) {
 	}
 }
 
+func TestStageBotfiles(t *testing.T) {
+	src := writeTree(t, map[string]string{"shared/.agents/tool": "script", "harnesses/poo/.config/settings": "config"})
+	if err := os.Chmod(filepath.Join(src, "shared/.agents/tool"), 0o751); err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{plan.PhaseRun, plan.PhaseSetup} {
+		dirs := RunDirs{State: t.TempDir()}
+		p := &plan.Plan{Workdir: src, Phase: phase, Network: plan.Network{Policy: "none"}, Botfiles: &plan.BotfilesPlan{Source: src, Adapter: "poo"}}
+		st, err := Stage(p, testUser, func(string) string { return "" }, "", dirs, nil, true)
+		if err != nil || st.Cfg.HomeOverlay != (phase == plan.PhaseRun) {
+			t.Fatalf("stage %s: %+v, %v", phase, st, err)
+		}
+		root := filepath.Join(dirs.State, "home-overlay")
+		if phase == plan.PhaseSetup {
+			if _, err := os.Lstat(root); !os.IsNotExist(err) {
+				t.Fatalf("setup overlay exists: %v", err)
+			}
+			continue
+		}
+		for _, f := range []struct {
+			name, body string
+			mode       os.FileMode
+		}{
+			{".agents/tool", "script", 0o700}, {".config/settings", "config", 0o600},
+		} {
+			path := filepath.Join(root, f.name)
+			b, err := os.ReadFile(path)
+			if err != nil || string(b) != f.body {
+				t.Fatalf("%s = %q, %v", path, b, err)
+			}
+			if st, err := os.Stat(path); err != nil || st.Mode().Perm() != f.mode {
+				t.Fatalf("%s mode: %v, %v", path, st, err)
+			}
+		}
+	}
+}
+
+func TestStageBotfilesRejectsUnsafeTrees(t *testing.T) {
+	for _, tc := range []struct{ kind, want string }{
+		{"symlink", "portable botfiles must not contain symlinks or special files"},
+		{"fifo", "portable botfiles must not contain symlinks or special files"},
+		{"duplicate", `duplicate destination "entry"`},
+		{"file-directory", `duplicate destination "entry"`},
+		{"adapter-traversal", "invalid adapter name"},
+		{"harnesses-symlink", "must be a directory"},
+		{"shared-file", "must be a directory"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			src := writeTree(t, map[string]string{"shared/entry": "shared", "harnesses/poo/adapter": "adapter"})
+			b := &plan.BotfilesPlan{Source: src, Adapter: "poo"}
+			var err error
+			switch tc.kind {
+			case "symlink":
+				err = os.Symlink("entry", filepath.Join(src, "shared/link"))
+			case "fifo":
+				err = syscall.Mkfifo(filepath.Join(src, "shared/pipe"), 0o600)
+			case "duplicate":
+				err = os.WriteFile(filepath.Join(src, "harnesses/poo/entry"), nil, 0o600)
+			case "file-directory":
+				err = os.Mkdir(filepath.Join(src, "harnesses/poo/entry"), 0o700)
+			case "adapter-traversal":
+				b.Adapter = "../shared"
+			case "harnesses-symlink":
+				if err := os.Rename(filepath.Join(src, "harnesses"), filepath.Join(src, "other")); err != nil {
+					t.Fatal(err)
+				}
+				err = os.Symlink("other", filepath.Join(src, "harnesses"))
+			case "shared-file":
+				if err := os.RemoveAll(filepath.Join(src, "shared")); err != nil {
+					t.Fatal(err)
+				}
+				err = os.WriteFile(filepath.Join(src, "shared"), nil, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := StageBotfiles(RunDirs{State: t.TempDir()}, b); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("StageBotfiles = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestCopySeedFiles(t *testing.T) {
 	src := writeTree(t, map[string]string{"remote-settings.json": `{"a":1}`})
 	state := RunDirs{State: t.TempDir()}

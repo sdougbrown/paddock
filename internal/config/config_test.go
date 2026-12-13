@@ -82,6 +82,8 @@ memory = "6G"
 			}
 		}},
 		{"valid default_spec", "default_spec = \"owner/repo\"\n" + ok, "", nil},
+		{"botfiles source required", ok + "[botfiles]\n", "botfiles.source: required", nil},
+		{"botfiles adapter name", ok + "[botfiles]\nsource = \"~/botfiles\"\nadapter = \"../poo\"\n", "botfiles.adapter: invalid adapter name", nil},
 		{"valid zero cpus", strings.Replace(ok, "cpus = 4", "cpus = 0", 1), "", func(t *testing.T, p *Profile) {
 			if p.Limits.CPUs != 0 {
 				t.Fatalf("limits.cpus = %d, want 0", p.Limits.CPUs)

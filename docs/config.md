@@ -58,8 +58,22 @@ All defaults below apply when the key is omitted. `engine` is required.
 | `claude.seed_files` | array of strings; `[]` | Absolute or `~/` host **file paths**, copied into guest `~/.claude/` by basename at launch. Basenames must be unique. Run phase only. At launch, a seed named `settings.json` is rejected when the spec chain has managed settings. |
 | `claude.skills` | string; empty | Absolute or `~/` host **directory path**, inside a read-only mount: `mounts.readonly`, `context.readonly`, `workspace.readonly`, or a workspace with mode `"ro"`. Guest `~/.claude/skills` is a symlink to that same path. No symlink can intervene below the covering mount. Run phase only. |
 | `claude.agents` | string; empty | Same rules as `claude.skills`; links guest `~/.claude/agents`. |
+| `botfiles.source` | string; required in `[botfiles]` | Absolute or `~/` path to a portable Botfiles directory. Run phase only. |
+| `botfiles.adapter` | string; empty | Optional name under `harnesses/`. Override it with `paddock plan --adapter` or `paddock run --adapter`. |
 
 Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt/paddock`, `/run/paddock`, `/run/paddock-secrets`, or `/run/paddock-log`. The engine also reserves its transcript and managed user-settings mount paths. Do not assume a read-only mount makes other mounts read-only.
+
+## Portable Botfiles
+
+Point a profile at the [example layout](../examples/botfiles/README.md):
+
+```toml
+[botfiles]
+source = "~/paddock/examples/botfiles"
+adapter = "poo"
+```
+
+Paddock copies `shared/` and, if selected, `harnesses/<adapter>/` directly into the worker's private `$HOME` before running the command. No Python installer or source mount is needed. Source trees may contain only directories and regular files. Paths cannot overlap between the two trees or replace existing files, symlinks, or mounts in the worker's home. Directories and executable files use mode `0700`; other files use `0600`.
 
 ## Multiple workspaces
 

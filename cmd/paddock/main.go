@@ -152,6 +152,8 @@ func (e exitCodeError) Error() string { return fmt.Sprintf("exit status %d", int
 // versionResult is written by the version command.
 type versionResult struct{ version string }
 
+var adapterFlag = clicontract.Flag{Name: "adapter", Kind: clicontract.String, Usage: "harness adapter for [botfiles] (overrides profile botfiles.adapter)"}
+
 // newPlanCmd resolves a plan and prints it as JSON.
 func newPlanCmd() *clicontract.Command {
 	cmd := &clicontract.Command{
@@ -170,6 +172,7 @@ func newPlanCmd() *clicontract.Command {
 				Spec:      inv.Flags["spec"],
 				Workspace: inv.Flags["workspace"],
 				Phase:     inv.Flags["phase"],
+				Adapter:   inv.Flags["adapter"],
 				Argv:      inv.Args,
 			}
 			p, err := resolvePlan(o)
@@ -179,7 +182,7 @@ func newPlanCmd() *clicontract.Command {
 			return p, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
+	cmd.Flags = append(cmd.Flags, adapterFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
 	planFlagDecls(cmd)
 	return cmd
 }
@@ -208,6 +211,7 @@ func newRunCmd() *clicontract.Command {
 				Spec:      inv.Flags["spec"],
 				Workspace: inv.Flags["workspace"],
 				Phase:     "run",
+				Adapter:   inv.Flags["adapter"],
 				Argv:      inv.Args,
 			}
 			p, err := resolvePlan(o)
@@ -228,7 +232,7 @@ func newRunCmd() *clicontract.Command {
 			return nil, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
+	cmd.Flags = append(cmd.Flags, adapterFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
 	planFlagDecls(cmd)
 	return cmd
 }

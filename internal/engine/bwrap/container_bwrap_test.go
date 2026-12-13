@@ -88,6 +88,38 @@ func TestBwrapReal(t *testing.T) {
 	}
 }
 
+func TestBwrapRealBotfiles(t *testing.T) {
+	if os.Getenv("PADDOCK_BWRAP_TESTS") != "1" {
+		t.Skip("set PADDOCK_BWRAP_TESTS=1 to run plans through real bubblewrap")
+	}
+	source, err := filepath.Abs("../../../examples/botfiles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, ws := t.TempDir(), t.TempDir()
+	e := &Engine{Home: home, StateRoot: filepath.Join(home, "state")}
+	p := &plan.Plan{
+		Engine: "bwrap", Workspace: ws, Workdir: ws,
+		Mounts: []plan.Mount{{Host: ws, Guest: ws}}, Network: plan.Network{Policy: "none"},
+		Botfiles: &plan.BotfilesPlan{Source: source, Adapter: "poo"},
+		Argv: []string{"sh", "-ec", `
+			skill="$HOME/.agents/skills/check-change/SKILL.md"
+			config="$HOME/.config/poo/settings.toml"
+			test "$(stat -c '%a:%u:%g' "$skill")" = "600:$(id -u):$(id -g)"
+			test "$(stat -c '%a:%u:%g' "$config")" = "600:$(id -u):$(id -g)"
+			test "$(stat -c '%a' "$HOME/.config/poo")" = 700
+			grep -Fx 'name: check-change' "$skill"
+			grep -Fx 'user_prompt = true' "$config"
+			test ! -e "$HOME/.claude"
+			test ! -e "$HOME/.claude.json"
+			test ! -e "$HOME/.config/opencode"
+		`},
+	}
+	if code, err := e.Run(t.Context(), p, engine.Options{}); err != nil || code != 0 {
+		t.Fatalf("Run = %d, %v", code, err)
+	}
+}
+
 func TestBwrapRealNamedWorkspaces(t *testing.T) {
 	if os.Getenv("PADDOCK_BWRAP_TESTS") != "1" {
 		t.Skip("set PADDOCK_BWRAP_TESTS=1 to run plans through real bubblewrap")

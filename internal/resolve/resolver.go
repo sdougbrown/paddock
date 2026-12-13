@@ -18,6 +18,7 @@ import (
 // Options selects what to resolve.
 type Options struct {
 	Profile   string
+	Adapter   string // overrides the profile's Botfiles adapter
 	Spec      string // explicit spec ref; empty selects automatically
 	Workspace string // empty means the current directory
 	Phase     string // empty means plan.PhaseRun
@@ -50,6 +51,14 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	prof, err := r.Root.LoadProfile(o.Profile)
 	if err != nil {
 		return nil, fmt.Errorf("profile %q: %w", o.Profile, err)
+	}
+	if o.Adapter != "" {
+		if prof.Botfiles == nil {
+			return nil, errors.New("--adapter requires [botfiles] in the profile")
+		}
+		if !config.ValidAdapter(o.Adapter) {
+			return nil, fmt.Errorf("--adapter: invalid adapter name %q", o.Adapter)
+		}
 	}
 	if phase == plan.PhaseSetup && prof.Workspace.Mode != "rw" {
 		return nil, fmt.Errorf("phase setup: setup needs a read-write workspace; profile %q workspace.mode is %s", o.Profile, modeName(prof.Workspace.Mode))
@@ -111,9 +120,42 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 		}
 		p.Argv = append([]string{}, p.Setup.Command...)
 	default:
+		if prof.Botfiles != nil {
+			if p.Botfiles, err = r.botfiles(prof.Botfiles, o.Adapter); err != nil {
+				return nil, err
+			}
+		}
 		p.Argv = append([]string{}, o.Argv...)
 	}
 	return p, nil
+}
+
+func (r *Resolver) botfiles(b *config.ProfileBotfiles, adapter string) (*plan.BotfilesPlan, error) {
+	source, err := ExpandHome(b.Source, r.Home)
+	if err != nil {
+		return nil, fmt.Errorf("botfiles.source: %w", err)
+	}
+	source, err = filepath.EvalSymlinks(source)
+	if err != nil {
+		return nil, fmt.Errorf("botfiles.source: %w", err)
+	}
+	if adapter == "" {
+		adapter = b.Adapter
+	}
+	dirs := []string{source, filepath.Join(source, "shared")}
+	if adapter != "" {
+		dirs = append(dirs, filepath.Join(source, "harnesses"), filepath.Join(source, "harnesses", adapter))
+	}
+	for _, dir := range dirs {
+		st, err := os.Lstat(dir)
+		if err != nil {
+			return nil, fmt.Errorf("botfiles.source: %w", err)
+		}
+		if !st.IsDir() {
+			return nil, fmt.Errorf("botfiles.source: %s must be a directory, not a symlink or file", dir)
+		}
+	}
+	return &plan.BotfilesPlan{Source: source, Adapter: adapter}, nil
 }
 
 // workdir returns the process's symlink-resolved current directory when it is

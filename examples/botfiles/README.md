@@ -22,18 +22,19 @@ Assume the starter lives at `~/.botfiles` on the host. In the Paddock config roo
 engine = "bwrap"
 default_spec = "dev"
 
-[mounts]
-readonly = ["~/.botfiles"]
+[botfiles]
+source = "~/.botfiles"
+adapter = "poo"
 ```
 
 From the checkout you want to inspect:
 
 ```sh
-paddock run --profile portable --spec dev -- python3 "$HOME/.botfiles/install.py" poo -- poo prompt
-paddock run --profile portable --spec dev -- python3 "$HOME/.botfiles/install.py" opencode -- opencode debug config --standalone
+paddock run --profile portable -- poo prompt
+paddock run --profile portable --adapter opencode -- opencode debug config --standalone
 ```
 
-The invoking shell expands the installer path before launch. Inside the worker the installer uses its disposable home, then replaces itself with the command. It writes nothing to stdout, so a supervisor can also append a stdio backend command after the final `--`. This profile is offline and read-only; it uses the host toolchain through bubblewrap. Container images need Python and the chosen harness installed separately.
+Paddock copies `shared/` and the selected adapter's files into the worker's disposable home, then runs the command directly. No Python installer or read-only Botfiles mount is needed. Omit `adapter` to copy only `shared/`; `--adapter` overrides the profile for one run. This profile is offline and mounts the workspace read-only; it uses the host toolchain through bubblewrap. Container images need the chosen harness installed separately.
 
 ## Reuse a tool across disposable homes
 

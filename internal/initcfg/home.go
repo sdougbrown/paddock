@@ -24,6 +24,8 @@ type HomeFS struct {
 	// finds under its state mount; the bwrap engine points it at the run's
 	// staged seed directory on the host.
 	SeedDir string
+	// HomeOverlayDir overrides the guest overlay path for host-side preparation.
+	HomeOverlayDir string
 }
 
 // NewHomeFS builds the filesystem view for an init config: the guest root,
@@ -112,17 +114,26 @@ type DirSpec struct {
 // carries a transcript directory, projects becomes a symlink to it, so
 // transcript writes land on the host path the caller derives.
 func PrepareHome(h HomeFS, cfg *Config) error {
-	u, c := cfg.User, cfg.Claude
-	home := path.Clean(u.Home)
-	claude := home + "/.claude"
+	u := cfg.User
 	for _, d := range cfg.AgentDirs() {
 		if err := h.AgentDir(d.Path, d.Mode, u.UID, u.GID); err != nil {
 			return fmt.Errorf("home: %w", err)
 		}
 	}
-	if !c.configured() {
-		return nil
+	if cfg.Claude.configured() {
+		if err := h.prepareClaude(u, cfg.Claude); err != nil {
+			return err
+		}
 	}
+	if cfg.HomeOverlay {
+		return h.applyHomeOverlay(u)
+	}
+	return nil
+}
+
+func (h HomeFS) prepareClaude(u User, c ClaudeHome) error {
+	home := path.Clean(u.Home)
+	claude := home + "/.claude"
 	if _, err := os.Lstat(h.P(claude + "/projects")); err == nil {
 		if err := h.AgentDir(claude+"/projects", 0o700, u.UID, u.GID); err != nil {
 			return fmt.Errorf("home: %w", err)
@@ -173,6 +184,59 @@ func PrepareHome(h HomeFS, cfg *Config) error {
 	return nil
 }
 
+func (h HomeFS) applyHomeOverlay(u User) error {
+	overlay := h.HomeOverlayDir
+	if overlay == "" {
+		overlay = HomeOverlayDir
+	}
+	root := h.P(overlay)
+	err := filepath.WalkDir(root, func(src string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, src)
+		if err != nil {
+			return err
+		}
+		dst := path.Join(u.Home, rel)
+		if h.IsMount(dst) {
+			return fmt.Errorf("collision at %q: mount point", rel)
+		}
+		if rel == "." {
+			if !d.IsDir() {
+				return fmt.Errorf("%s is not a directory", root)
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if err := h.AgentDir(dst, 0o700, u.UID, u.GID); err != nil {
+				return fmt.Errorf("collision at %q: %w", rel, err)
+			}
+			return os.Chmod(h.P(dst), 0o700)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%q is not a regular file", rel)
+		}
+		st, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		err = h.createAgentFile(dst, data, 0o600|st.Mode()&0o100, u.UID, u.GID)
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("collision at %q: %w", rel, err)
+		}
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("home overlay: %w", err)
+	}
+	return nil
+}
+
 // AgentFile writes data to guest with mode 0600, owned by the agent. With
 // replace true the data goes into a new file that is renamed over guest, so
 // a symlink, hard link, or other file already at guest is replaced and
@@ -186,16 +250,21 @@ func (h HomeFS) AgentFile(guest string, data []byte, uid, gid int, replace bool)
 		}
 		return h.Chown(h.P(guest), uid, gid)
 	}
-	f, err := os.OpenFile(h.P(guest), os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	err := h.createAgentFile(guest, data, 0o600, uid, gid)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}
+	return err
+}
+
+func (h HomeFS) createAgentFile(guest string, data []byte, mode os.FileMode, uid, gid int) error {
+	f, err := os.OpenFile(h.P(guest), os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, mode)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(data)
 	if err == nil {
-		err = f.Chmod(0o600)
+		err = f.Chmod(mode)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr

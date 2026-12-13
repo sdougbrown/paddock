@@ -45,6 +45,7 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 	}
 	var resize chan os.Signal
 	if leasedTTY(cmd) {
+		defer saveLeaseTerminal(cmd)()
 		// Subscribe before the handoff: a resize before start must still
 		// reach the new attached client, not the detached watchdog itself.
 		resize = make(chan os.Signal, 1)
@@ -207,6 +208,7 @@ func ServeLeased(claim func() (engine.RuntimeOwner, error), client *exec.Cmd, st
 		return 2
 	}
 	defer removeSecretsFile(dirs.Secrets)
+	defer saveLeaseTerminal(client)()
 	_, ackErr := report.Write([]byte{WatchdogReady})
 	var b [1]byte
 	started, settled, code := false, true, 1

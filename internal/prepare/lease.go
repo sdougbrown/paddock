@@ -139,8 +139,11 @@ func (o runtimeOwner) Complete() error {
 
 func (l *Lease) arm(owner, name string) error {
 	return l.update(func(r *leaseRecord) error {
-		if owner == "" || r.Phase != pending || r.Watchdog != "" || r.Engine != name {
+		if owner == "" || r.Phase != pending || r.Watchdog != "" {
 			return errors.New("prepared lease cannot be armed")
+		}
+		if r.Engine != name {
+			return engine.ErrRuntimeUnclaimed
 		}
 		r.Watchdog = owner
 		return nil

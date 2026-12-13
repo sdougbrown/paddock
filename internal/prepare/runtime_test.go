@@ -20,6 +20,8 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/engine/podman"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/runstage"
+	"golang.org/x/sys/unix"
 )
 
 // The controller, watchdog, and start client are separate processes. Each
@@ -30,6 +32,10 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 		kept        bool
 	}{
 		{"no start before ACK", "before", false},
+		{"refused claim cleans staging before collection", "refused", false},
+		{"lost ACK cleans claimed staging cooperatively", "lost-ack", false},
+		{"lost ACK retains staging without absence", "lost-ack-unknown", true},
+		{"cancel after ACK before start", "ack-cancel", false},
 		{"controller dies before ACK", "before-death", false},
 		{"start fails after ACK", "start-failure", false},
 		{"cancel during late start", "cancel", false},
@@ -48,6 +54,15 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 			g, l, err := s.Ensure(t.Context(), toolKey("runtime"), false, "podman", produce("tool"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.fault == "refused" {
+				if err = l.Abort(); err != nil {
+					t.Fatal(err)
+				}
+				_, l, err = s.Acquire("other-engine", toolKey("runtime"))
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			stage, err := l.Stage()
 			if err != nil {
@@ -111,7 +126,11 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 				}
 			}
 			gate, wd := next("watchdog")
-			defer syscall.Kill(wd, syscall.SIGKILL)
+			watchdog, err := os.FindProcess(wd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer watchdog.Release()
 			if tc.fault == "before-death" {
 				drop()
 				_ = cmd.Wait() // the controller's start pipe is now closed
@@ -121,9 +140,12 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 			} else {
 				goAhead(gate)
 			}
-			if tc.fault != "before" && tc.fault != "before-death" && tc.fault != "start-failure" {
-				client, pid := next("run")
-				defer syscall.Kill(pid, syscall.SIGKILL)
+			if strings.HasPrefix(tc.fault, "lost-ack") {
+				claimed, _ := next("claim-before-ack")
+				goAhead(claimed)
+			}
+			if tc.fault != "before" && tc.fault != "before-death" && tc.fault != "start-failure" && tc.fault != "refused" && tc.fault != "ack-cancel" && !strings.HasPrefix(tc.fault, "lost-ack") {
+				client, _ := next("run")
 				if tc.fault == "cancel" || tc.fault == "stuck" {
 					if err := cmd.Process.Signal(syscall.SIGUSR1); err != nil {
 						t.Fatal(err)
@@ -144,7 +166,7 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 				switch tc.fault {
 				case "stuck": // leave the exact start client blocked in its gate
 				case "watchdog":
-					if err := syscall.Kill(wd, syscall.SIGKILL); err != nil {
+					if err := watchdog.Kill(); err != nil {
 						t.Fatal(err)
 					}
 				case "after", "cancel", "during":
@@ -163,7 +185,9 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 			if err != nil {
 				t.Fatalf("watchdog/control/stdio did not settle: %v, output %q", err, body)
 			}
-			_ = cmd.Wait()
+			if err := cmd.Wait(); tc.fault == "ack-cancel" && err != nil {
+				t.Fatalf("ACK cancellation fixture: %v (output %q)", err, body)
+			}
 			if tc.fault == "normal" && string(body) != "client stdout\nclient stderr\ncode=42 err=false\n" {
 				t.Fatalf("status/streams: %q", body)
 			}
@@ -174,6 +198,19 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 				t.Fatalf("did not propagate failed start status: %q", body)
 			}
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if tc.fault == "refused" || tc.fault == "ack-cancel" || strings.HasPrefix(tc.fault, "lost-ack") {
+				want := ""
+				if tc.fault != "refused" {
+					want = "rm\nexists\n"
+				}
+				if string(calls) != want {
+					t.Fatalf("early handoff backend calls: got %q, want %q", calls, want)
+				}
+				_, err := os.Stat(runstage.RunDirectories(stage, l.Runtime()).State)
+				if tc.kept && err != nil || !tc.kept && !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("early run staging before collection: %v", err)
+				}
+			}
 			if strings.HasPrefix(tc.fault, "before") && strings.Contains(string(calls), "run\n") {
 				t.Fatalf("client started without ACK: %s", calls)
 			}
@@ -199,6 +236,39 @@ func TestLeasedRuntimeHandoff(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func leaseTestClaim(home, runtime, stage, name, id string) (engine.RuntimeOwner, error) {
+	owner, err := ClaimRuntime(home, runtime, stage, name, id)
+	if err != nil || !strings.HasPrefix(os.Getenv("LEASE_TEST_FAULT"), "lost-ack") {
+		return owner, err
+	}
+	gate := leaseTestEvent("claim-before-ack")
+	defer gate.Close()
+	if !leaseTestGate(gate) {
+		return nil, errors.New("claim barrier closed")
+	}
+	// Disconnect only the report pipe. The watchdog still owns the durable
+	// claim and must see the controller close the start gate before returning.
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer null.Close()
+	if err = unix.Dup2(int(null.Fd()), 4); err != nil {
+		return nil, err
+	}
+	unix.CloseOnExec(4)
+	poll := []unix.PollFd{{Fd: 3, Events: unix.POLLHUP}}
+	for {
+		if _, err = unix.Poll(poll, 6000); errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil || poll[0].Revents&unix.POLLHUP == 0 {
+			return nil, errors.New("controller did not close authorization")
+		}
+		return owner, nil
 	}
 }
 
@@ -264,7 +334,7 @@ func leaseTestFake(args []string) int {
 		os.Remove(marker)
 	case "container":
 		log("exists")
-		if os.Getenv("LEASE_TEST_FAULT") == "ambiguous" {
+		if fault := os.Getenv("LEASE_TEST_FAULT"); fault == "ambiguous" || fault == "lost-ack-unknown" {
 			return 125
 		}
 		if _, err := os.Stat(marker); errors.Is(err, os.ErrNotExist) {
@@ -281,7 +351,54 @@ func leaseTestController() int {
 		panic(err)
 	}
 	bin := filepath.Join(os.Getenv("LEASE_TEST_DIR"), "podman")
+	if os.Getenv("LEASE_TEST_FAULT") == "ack-cancel" {
+		if err := leaseTestCancelAtACK(s, l, bin); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	return leaseTestLaunch(s, l, bin)
+}
+
+// Read the real watchdog's ACK, then cancel using the authorization pipe
+// without ever granting start. The ACK itself is the sequencing event.
+func leaseTestCancelAtACK(s Store, l *Lease, bin string) error {
+	stage, err := l.Stage()
+	if err != nil {
+		return err
+	}
+	if _, err = runstage.CreateRunDirs(stage, l.Runtime()); err != nil {
+		return err
+	}
+	control, authorize, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer control.Close()
+	defer authorize.Close()
+	report, reply, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer report.Close()
+	defer reply.Close()
+	cmd := exec.Command(os.Args[0], podman.WatchdogCommand, "leased", bin, s.Home, l.Runtime(), stage, "--default-mounts-file=/dev/null", "run")
+	cmd.ExtraFiles = []*os.File{control, reply}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	control.Close()
+	reply.Close()
+	report.SetReadDeadline(time.Now().Add(8 * time.Second))
+	var ack [1]byte
+	if _, err = io.ReadFull(report, ack[:]); err != nil || ack[0] != runstage.WatchdogReady {
+		return fmt.Errorf("lease ACK = %q: %v", ack, err)
+	}
+	authorize.Close()
+	return cmd.Wait()
 }
 
 func leaseTestLaunch(s Store, l *Lease, bin string) int {

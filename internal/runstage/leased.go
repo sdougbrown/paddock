@@ -14,51 +14,55 @@ import (
 )
 
 const (
-	leaseStart   = 's'
-	leaseStarted = 'a'
-	leaseReaped  = 'r'
-	leaseFailed  = 'f'
+	leaseStart     = 's'
+	leaseStarted   = 'a'
+	leaseReaped    = 'r'
+	leaseFailed    = 'f'
+	leaseUnclaimed = 'u'
 )
 
 // LeasedCancelTimeout bounds a nonresponsive start client after cancellation.
 // Reaping a forcibly killed client does not prove that it settled safely.
 var LeasedCancelTimeout = 30 * time.Second
 
+// LeasedResult leaves staging with the controller only if the watchdog could
+// not have claimed it. Missing ACK or an uncertain claim is not a refusal.
+type LeasedResult struct {
+	Code      int
+	Unclaimed bool
+}
+
 // RunLeased uses private inherited pipes, not stdin or worker output, for
 // ownership ACK, start authorization, and the exact start client's status.
 // Closing the controller pipe is cancellation whether or not Run is alive.
-func RunLeased(ctx context.Context, cmd *exec.Cmd) (int, error) {
+func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
+	result := LeasedResult{Code: 1, Unclaimed: true}
 	if err := ctx.Err(); err != nil {
-		return 1, err
+		return result, err
 	}
 	w, report, err := spawnWatchdog(cmd)
 	if err != nil {
-		return 1, err
+		return result, err
 	}
 	defer report.Close()
-	cancelled := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		w.w.Close()
-		close(cancelled)
-	})
-	defer func() {
-		if !stop() {
-			<-cancelled
-		}
-	}()
+	result.Unclaimed = false
 	var frame [2]byte
 	report.SetReadDeadline(time.Now().Add(WatchdogReadyTimeout))
-	_, err = io.ReadFull(report, frame[:1])
-	report.SetReadDeadline(time.Time{})
-	if err != nil || frame[0] != WatchdogReady {
+	join := onCancel(ctx, func() {
 		w.w.Close()
-		// No start request was ever sent; a stalled pre-ACK watchdog can
-		// be reaped without risking a late start. An uncertain durable
-		// claim must still be retained by the store.
-		cmd.Process.Kill()
-		cmd.Wait()
-		return 1, errors.New("leased runtime watchdog did not acknowledge ownership")
+		report.SetReadDeadline(time.Now())
+	})
+	_, err = io.ReadFull(report, frame[:1])
+	join()
+	report.SetReadDeadline(time.Time{})
+	if err != nil || frame[0] != WatchdogReady || ctx.Err() != nil {
+		result.Unclaimed = settleBeforeStart(w, report, frame[0], err)
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		return result, errors.New("leased runtime watchdog did not acknowledge ownership")
 	}
+	defer onCancel(ctx, func() { w.w.Close() })()
 	if ctx.Err() == nil {
 		_, err = w.w.Write([]byte{leaseStart})
 	}
@@ -76,15 +80,58 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (int, error) {
 	w.w.Close()
 	waitErr := cmd.Wait() // drains the worker's stdout/stderr copies
 	if readErr != nil || waitErr != nil {
-		return 1, errors.New("leased runtime teardown not proven")
+		return result, errors.New("leased runtime teardown not proven")
 	}
 	if ctx.Err() != nil {
-		return 1, ctx.Err()
+		return result, ctx.Err()
 	}
 	if !started || frame[0] != leaseReaped {
-		return 1, errors.New("leased runtime start failed")
+		return result, errors.New("leased runtime start failed")
 	}
-	return int(frame[1]), nil
+	result.Code = int(frame[1])
+	return result, nil
+}
+
+func onCancel(ctx context.Context, f func()) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		f()
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
+}
+
+func settleBeforeStart(w *WatchdogHandle, report *os.File, first byte, readErr error) bool {
+	w.w.Close()
+	// The claim may have committed even when we did not see an ACK. Let the
+	// watchdog see EOF and prove teardown before escalating a hung watchdog.
+	defer killOnLeaseTimeout(w.cmd.Process)()
+	report.SetReadDeadline(time.Now().Add(LeasedCancelTimeout))
+	if readErr != nil {
+		var frame [1]byte
+		if _, err := io.ReadFull(report, frame[:]); err == nil {
+			first = frame[0]
+		}
+	}
+	_, _ = io.Copy(io.Discard, report)
+	return w.cmd.Wait() == nil && first == leaseUnclaimed
+}
+
+func killOnLeaseTimeout(process *os.Process) func() {
+	done := make(chan struct{})
+	timer := time.AfterFunc(LeasedCancelTimeout, func() {
+		defer close(done)
+		_ = process.Kill()
+	})
+	return func() {
+		if !timer.Stop() {
+			<-done
+		}
+	}
 }
 
 // ServeLeased is the watchdog half. Early stops may miss a late start, so
@@ -103,9 +150,14 @@ func ServeLeased(claim func() (engine.RuntimeOwner, error), client *exec.Cmd, st
 		defer f.Close()
 	}
 	if controllerGone(control) {
-		return 2
+		report.Write([]byte{leaseUnclaimed})
+		return 0
 	}
 	owner, err := claim()
+	if errors.Is(err, engine.ErrRuntimeUnclaimed) {
+		report.Write([]byte{leaseUnclaimed})
+		return 0
+	}
 	if err != nil {
 		return 2
 	}
@@ -177,16 +229,7 @@ func reapLeaseClient(control *os.File, client *exec.Cmd, cancel bool, stop func(
 			case <-orphan:
 			}
 		}
-		killed := make(chan struct{})
-		kill := time.AfterFunc(LeasedCancelTimeout, func() {
-			_ = client.Process.Kill()
-			close(killed)
-		})
-		defer func() {
-			if !kill.Stop() {
-				<-killed
-			}
-		}()
+		defer killOnLeaseTimeout(client.Process)()
 		for {
 			select {
 			case <-settled:

@@ -33,7 +33,7 @@ type ContainerOps struct {
 	EngineName  string
 	Preparation *engine.Preparation
 	Worker      *engine.Worker
-	RunLeased   func(context.Context, string, string, *exec.Cmd) (int, error)
+	RunLeased   func(context.Context, string, string, *exec.Cmd) (LeasedResult, error)
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
 	// ClientEnv overrides host runtime settings, never the guest environment.
@@ -310,8 +310,9 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	join := func() { close(done); wg.Wait() }
 	if ops.RunLeased != nil {
 		defer join()
-		handedOff = true
-		return ops.RunLeased(ctx, name, ops.StateRoot, cmd)
+		result, err := ops.RunLeased(ctx, name, ops.StateRoot, cmd)
+		handedOff = !result.Unclaimed
+		return result.Code, err
 	}
 
 	waitErr := cmd.Wait()

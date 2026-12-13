@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/sdougbrown/paddock/internal/plan"
@@ -50,6 +51,9 @@ type RuntimeOwner interface {
 }
 
 type ClaimRuntime func(home, runtime, stage, engine, owner string) (RuntimeOwner, error)
+
+// ErrRuntimeUnclaimed means the claim was refused with no durable owner.
+var ErrRuntimeUnclaimed = errors.New("prepared runtime claim refused while unowned")
 
 // Engine runs one plan to completion.
 type Engine interface {

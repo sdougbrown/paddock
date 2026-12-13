@@ -13,10 +13,10 @@ import (
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
-func (e *Engine) runLeased(ctx context.Context, name, stage string, client *exec.Cmd) (int, error) {
+func (e *Engine) runLeased(ctx context.Context, name, stage string, client *exec.Cmd) (runstage.LeasedResult, error) {
 	exe, entry, err := e.watchdogEntry()
 	if err != nil {
-		return 1, err
+		return runstage.LeasedResult{Code: 1, Unclaimed: true}, err
 	}
 	args := append(append([]string{}, entry...), "leased", e.bin(), e.Home, name, stage)
 	// The invocation prefix is reconstructed by the watchdog for the same

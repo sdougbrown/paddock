@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 			}
 		}
 	}
-	if code, ok := podman.Dispatch(os.Args[1:], ClaimRuntime); ok {
+	if code, ok := podman.Dispatch(os.Args[1:], leaseTestClaim); ok {
 		os.Exit(code)
 	}
 	os.Exit(m.Run())

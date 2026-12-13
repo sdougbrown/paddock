@@ -118,6 +118,7 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 	}
 
 	p := &plan.Plan{Profile: o.Profile, Spec: ref, Engine: prof.Engine, Phase: phase, Workspace: ws, Workdir: r.workdir(ws)}
+	p.Sources = make(map[string]string)
 	p.SpecChain = []string{}
 	for _, ls := range chain {
 		p.SpecChain = append(p.SpecChain, ls.Ref)
@@ -140,13 +141,16 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 		return nil, err
 	}
 	resolved := &Resolution{Plan: p}
-	mountCount := len(p.Mounts)
 	if project != nil {
 		if err := r.setTrustScope(resolved, scope, p.Profile); err != nil {
 			return nil, err
 		}
+		before := len(p.Mounts)
 		if err := protectProject(p, project, scope.root, r.Root.ProfilePath(o.Profile)); err != nil {
 			return nil, err
+		}
+		for i := before; i < len(p.Mounts); i++ {
+			setMountSource(p, i, config.ProjectFile)
 		}
 		resolved.Review, err = r.review(p, prof, merged, o, project, scope, tree, data)
 		if err != nil {
@@ -168,8 +172,17 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 		if len(o.Argv) > 0 {
 			return nil, errors.New("phase setup: the setup command comes from the spec; do not pass a command")
 		}
+		before := len(p.Mounts)
 		if err := r.setupCache(p); err != nil {
 			return nil, err
+		}
+		if len(p.Mounts) > before {
+			for _, s := range chain {
+				if s.Spec.Setup.CacheDir != "" {
+					setMountSource(p, before, r.Root.SpecPath(s.Ref))
+					break
+				}
+			}
 		}
 		p.Argv = append([]string{}, p.Setup.Command...)
 	default:
@@ -178,7 +191,7 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 	if err := CheckTrustMounts(r.Home, p.Mounts, RunTranscriptDir(r.Home, p), RunsRoot(StateRoot(r.Home))); err != nil {
 		return nil, err
 	}
-	p.Sources = r.sources(p, prof, chain, selection, o, mountCount)
+	p.Sources = r.sources(p, prof, chain, selection, o)
 	if p.Project != nil {
 		p.Sources["project.manifest"] = displayPaths([]string{filepath.Join(scope.root, config.ProjectFile)})[0]
 	}
@@ -422,43 +435,55 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 			mounts = append(mounts, extra...)
 		}
 	}
-	add := func(key string, paths []string) error {
-		for _, raw := range paths {
-			p, err := ExpandHome(raw, r.Home)
-			if err != nil {
-				return fmt.Errorf("%s: %w", key, err)
-			}
-			if err := (plan.Mount{Host: p, Guest: p}).Check(); err != nil {
-				return fmt.Errorf("%s: %w", key, err)
-			}
-			source, resolveErr := filepath.EvalSymlinks(p)
-			for _, root := range roots {
-				var contains bool
-				if resolveErr != nil {
-					_, contains = relInside(p, root)
-				} else {
-					contains, err = hostPathContains(source, root)
-					if err != nil {
-						return fmt.Errorf("%s: %w", key, err)
-					}
+	profilePath := r.Root.ProfilePath(p.Profile)
+	for i := range mounts {
+		setMountSource(p, i, profilePath)
+	}
+	add := func(key, owner, raw string) error {
+		host, err := ExpandHome(raw, r.Home)
+		if err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		mount := plan.Mount{Host: host, Guest: host, ReadOnly: true}
+		if err := mount.Check(); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		source, resolveErr := filepath.EvalSymlinks(host)
+		for _, root := range roots {
+			var contains bool
+			if resolveErr != nil {
+				_, contains = relInside(host, root)
+			} else {
+				contains, err = hostPathContains(source, root)
+				if err != nil {
+					return fmt.Errorf("%s: %w", key, err)
 				}
-				if contains {
-					return fmt.Errorf("%s: %q equals or contains the workspace %s", key, p, root)
-				}
 			}
-			if !hasMount(mounts, p) {
-				mounts = append(mounts, plan.Mount{Host: p, Guest: p, ReadOnly: true})
+			if contains {
+				return fmt.Errorf("%s: %q equals or contains the workspace %s", key, host, root)
 			}
+		}
+		if !hasMount(mounts, host) {
+			setMountSource(p, len(mounts), owner)
+			mounts = append(mounts, mount)
 		}
 		return nil
 	}
-	if err := add("mounts.readonly", prof.Mounts.Readonly); err != nil {
-		return nil, err
+	for _, raw := range prof.Mounts.Readonly {
+		if err := add("mounts.readonly", profilePath, raw); err != nil {
+			return nil, err
+		}
 	}
-	if err := add("context.readonly", m.ContextRO); err != nil {
-		return nil, err
+	for _, context := range m.ContextRO {
+		if err := add("context.readonly", r.Root.SpecPath(context.Spec), context.Path); err != nil {
+			return nil, err
+		}
 	}
 	return mounts, nil
+}
+
+func setMountSource(p *plan.Plan, i int, source string) {
+	p.Sources[fmt.Sprintf("mounts.%d", i)] = source
 }
 
 // relInside returns p relative to base when p is base or lies below it. The

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -508,9 +509,10 @@ func checkBundle(tree []treeRecord, adapter string) error {
 }
 
 // Sources tracks ownership, not data from the files.
-func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []LoadedSpec, selection string, o Options, beforeProtect int) map[string]string {
+func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []LoadedSpec, selection string, o Options) map[string]string {
 	prof := r.Root.ProfilePath(p.Profile)
 	out := map[string]string{"profile": prof, "engine": prof, "spec": selection, "workspace": "current directory", "workdir": "current directory within workspace, otherwise workspace", "phase": "default: run", "limits": "engine defaults", "network.policy": "default: none"}
+	maps.Copy(out, p.Sources)
 	if o.Workspace != "" {
 		out["workspace"] = "--workspace"
 	}
@@ -530,23 +532,6 @@ func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []Loaded
 		out["workspace.mode"] = "default: ro"
 	} else {
 		out["workspace.mode"] = prof
-	}
-	for i, m := range p.Mounts {
-		key := fmt.Sprintf("mounts.%d", i)
-		if p.Project != nil && i >= beforeProtect {
-			out[key] = config.ProjectFile
-			continue
-		}
-		out[key] = prof
-		for _, s := range chain {
-			if p.Phase == plan.PhaseSetup && p.Setup.CacheHost != "" && m.Host == p.Setup.CacheHost && m.Guest == p.Setup.CacheDir && s.Spec.Setup.CacheDir != "" {
-				out[key] = r.Root.SpecPath(s.Ref)
-				continue
-			}
-			if slices.Contains(s.Spec.Context.Readonly, m.Host) {
-				out[key] = r.Root.SpecPath(s.Ref)
-			}
-		}
 	}
 	for k := range profile.Env {
 		out["env."+k] = prof

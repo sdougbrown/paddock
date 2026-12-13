@@ -146,6 +146,8 @@ func checkSpec(ls LoadedSpec, parent *LoadedSpec) error {
 // Layer is one image layer from a spec, with absolute paths.
 type Layer struct{ Spec, Dockerfile, Context string }
 
+type contextMount struct{ Spec, Path string }
+
 // Setup is the merged setup configuration.
 type Setup struct {
 	Command  []string
@@ -159,7 +161,7 @@ type Merged struct {
 	MiseSHA256      string
 	Egress          map[string][]string
 	Env             map[string]string
-	ContextRO       []string
+	ContextRO       []contextMount
 	Setup           Setup
 	ManagedSettings []byte
 }
@@ -202,7 +204,9 @@ func Merge(src SpecSource, chain []LoadedSpec) (*Merged, error) {
 			}
 			m.Env[name] = s.Env[name]
 		}
-		m.ContextRO = append(m.ContextRO, s.Context.Readonly...)
+		for _, path := range s.Context.Readonly {
+			m.ContextRO = append(m.ContextRO, contextMount{Spec: ls.Ref, Path: path})
+		}
 		if err := mergeSetup(&m.Setup, s.Setup, ls.Ref); err != nil {
 			return nil, err
 		}

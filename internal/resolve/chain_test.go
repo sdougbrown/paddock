@@ -148,7 +148,7 @@ func TestChainOrderAndMergedContents(t *testing.T) {
 	if want := map[string]string{"A": "1", "B": "2"}; !reflect.DeepEqual(m.Env, want) {
 		t.Errorf("env = %v; want %v", m.Env, want)
 	}
-	if want := []string{"/notes", "/docs"}; !reflect.DeepEqual(m.ContextRO, want) {
+	if want := []contextMount{{Spec: "base", Path: "/notes"}, {Spec: "leaf", Path: "/docs"}}; !reflect.DeepEqual(m.ContextRO, want) {
 		t.Errorf("context readonly = %v; want %v", m.ContextRO, want)
 	}
 	if want := (Setup{Command: []string{"make"}, CacheKey: "yarn.lock", CacheDir: "/var/cache/x"}); !reflect.DeepEqual(m.Setup, want) {

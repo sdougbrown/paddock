@@ -81,8 +81,9 @@ sources of effective settings even without a manifest, and reports consent statu
 manifest is present.
 
 This build does not execute project tools, setup or Botfiles requests. Approval stores consent
-but does not make those features runnable. Unknown runtime targets can be inspected but not
-approved. A protection-only manifest does not need consent. `run --verify`, `plan --phase
+but does not make those features runnable. For an unknown target, Paddock reports version metadata
+but cannot check platform artifact checksums or URLs or approve the request. A protection-only
+manifest does not need consent. `run --verify`, `plan --phase
 setup`, and legacy `setup` use operator settings only. Without a manifest, existing behavior is
 unchanged except for the writable-bind safety rule below. Supervisors that allocate a PTY should
 pass `run --no-prompt`.

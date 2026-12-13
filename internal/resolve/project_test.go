@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -164,12 +163,30 @@ func TestProjectBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, check := range []struct {
-		path string
-		ro   bool
-	}{{filepath.Join(ws, "project"), true}, {filepath.Join(ws, "operator"), true}, {companion, false}, {readonly, true}} {
+		path, source string
+		ro           bool
+	}{
+		{filepath.Join(ws, "project"), "paddock.toml", true},
+		{filepath.Join(ws, "operator"), r.Root.ProfilePath("dev"), true},
+		{companion, "", false},
+		{readonly, "", true},
+	} {
 		path := mustReal(t, check.path)
-		if !slices.ContainsFunc(p.Mounts, func(m plan.Mount) bool { return m.Host == path && m.ReadOnly == check.ro }) {
-			t.Fatalf("bad mounts for %s: %+v", path, p.Mounts)
+		count := 0
+		for i, mount := range p.Mounts {
+			if mount.Guest != path {
+				continue
+			}
+			count++
+			if mount.Host != path || mount.ReadOnly != check.ro {
+				t.Errorf("mount for %q = %+v; want same host path and read_only=%v", path, mount, check.ro)
+			}
+			if got := p.Sources[fmt.Sprintf("mounts.%d", i)]; check.source != "" && got != check.source {
+				t.Errorf("source for %q = %q, want %q", path, got, check.source)
+			}
+		}
+		if count != 1 {
+			t.Errorf("mount count for %q = %d, want 1", path, count)
 		}
 	}
 	r.Cwd = func() (string, error) { return nested, nil }

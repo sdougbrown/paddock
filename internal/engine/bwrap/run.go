@@ -17,6 +17,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -24,6 +25,9 @@ var _ engine.Engine = (*Engine)(nil)
 
 // Run implements engine.Engine.
 func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, error) {
+	if o.Preparation != nil {
+		return 1, errors.New("bubblewrap does not support executable preparation")
+	}
 	if err := e.defaults(); err != nil {
 		return 1, err
 	}
@@ -42,7 +46,7 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 		return 1, errors.New("verify is not supported by the bwrap engine: there is no paddock-init to run the guest checks")
 	}
 	var u initcfg.User
-	name, tdir, err := runstage.PreflightRun(p, e.Home, e.StateRoot, func(tdir string) error {
+	name, tdir, err := runstage.PreflightRun(p, e.Home, e.StateRoot, "", func(tdir string) error {
 		if err := runstage.CheckMountTargets(p, []string{tdir}); err != nil {
 			return err
 		}
@@ -61,6 +65,9 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 		return nil
 	})
 	if err != nil {
+		return 1, err
+	}
+	if err := resolve.CheckPreparedMounts(e.Home, p.Mounts); err != nil {
 		return 1, err
 	}
 	secrets, err := runstage.ResolveSecrets(p.Env, e.lookup)

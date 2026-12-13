@@ -14,8 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // Finisher is a started watchdog; Finish tells it the run ended normally.
@@ -28,7 +30,9 @@ type Finisher interface{ Finish() }
 type ContainerOps struct {
 	// EngineName is the plan engine this runtime serves; the plan check and
 	// the start error name it.
-	EngineName string
+	EngineName    string
+	Preparation   *engine.Preparation
+	ConfirmAbsent func(name string) error
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
 	// Test hooks: a non-empty TestImage skips image builds and the
@@ -70,16 +74,18 @@ type ContainerOps struct {
 // ContainerArgv is everything the runtime's argv builder needs. It holds no
 // secret values.
 type ContainerArgv struct {
-	Name       string
-	TTY        bool
-	CPUs       int
-	Memory     string
-	Mounts     []GuestMount
-	Workdir    string
-	Env        []string
-	Entrypoint string
-	Image      string
-	Args       []string
+	Name        string
+	TTY         bool
+	CPUs        int
+	Memory      string
+	Mounts      []GuestMount
+	Workdir     string
+	Env         []string
+	Entrypoint  string
+	Image       string
+	Args        []string
+	Preparation bool
+	NetworkNone bool
 }
 
 // OrphanStopGrace is the stop grace, in seconds, for a container whose
@@ -91,16 +97,36 @@ const OrphanStopGrace = 2
 // ContainerRun runs a container-engine plan to completion: staging, image
 // chain, watchdog, supervision, and exit-code propagation. The runtime's
 // shape comes from ops; the sequence is shared.
-func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerOps) (int, error) {
+func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerOps) (result int, runErr error) {
 	if p.Engine != "" && p.Engine != ops.EngineName {
 		return 1, fmt.Errorf("plan engine %q is not %s", p.Engine, ops.EngineName)
 	}
 	if p.Workdir == "" {
 		return 1, errors.New("plan has no workdir")
 	}
-	name, tdir, err := PreflightRun(p, ops.Home, ops.StateRoot, nil)
+	var reservedName string
+	prep := ops.Preparation
+	if prep != nil {
+		reservedName = prep.Lease.Runtime()
+		if reservedName == "" {
+			return 1, errors.New("preparation lease has no runtime name")
+		}
+		stage, err := prep.Lease.Stage()
+		if err != nil {
+			return 1, err
+		}
+		ops.StateRoot = stage
+		ops.Stdin, ops.Stdout, ops.Stderr = nil, prep.Stdout, prep.Stderr
+		ops.Getenv = func(string) string { return "" }
+	}
+	name, tdir, err := PreflightRun(p, ops.Home, ops.StateRoot, reservedName, nil)
 	if err != nil {
 		return 1, err
+	}
+	if prep == nil {
+		if err := resolve.CheckPreparedMounts(ops.Home, p.Mounts); err != nil {
+			return 1, err
+		}
 	}
 	secrets, err := ResolveSecrets(p.Env, ops.Lookup)
 	if err != nil {
@@ -113,6 +139,9 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	// The guest HOME is the host's $HOME, from which avenor derives the
 	// Claude transcript path.
 	u.Home = ops.Home
+	if prep != nil {
+		u.Home = plan.PrepHome
+	}
 
 	image, binDir, entry := ops.TestImage, "", ops.TestEntrypoint
 	if image == "" {
@@ -130,7 +159,17 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		return 1, err
 	}
 	var wd Finisher
+	var leased interface {
+		Identity() string
+		Abandon()
+	}
+	settled := false
 	defer func() {
+		if leased != nil && (!settled || !finishPreparation(prep.Lease, ops.ConfirmAbsent)) {
+			leased.Abandon()
+			runErr = errors.Join(runErr, errors.New("preparation teardown not proven"))
+			return
+		}
 		dirs.Remove()
 		if wd != nil {
 			wd.Finish()
@@ -138,6 +177,19 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	}()
 	if wd, err = ops.Watchdog(name, dirs); err != nil {
 		return 1, err
+	}
+	if prep != nil {
+		owner, ok := wd.(interface {
+			Identity() string
+			Abandon()
+		})
+		if !ok {
+			return 1, errors.New("preparation watchdog lacks ownership handshake")
+		}
+		if err = prep.Lease.Arm(owner.Identity()); err != nil {
+			return 1, err
+		}
+		leased, settled = owner, true
 	}
 
 	layout := MountLayout{Dirs: dirs, BinDir: binDir, TranscriptDir: tdir}
@@ -165,16 +217,18 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	}
 
 	argv := ops.Argv(ContainerArgv{
-		Name:       name,
-		TTY:        IsTTY(ops.Stdin),
-		CPUs:       p.Limits.CPUs,
-		Memory:     p.Limits.Memory,
-		Mounts:     mounts,
-		Workdir:    p.Workdir,
-		Env:        st.Pass,
-		Entrypoint: entry,
-		Image:      image,
-		Args:       ops.TestArgs,
+		Name:        name,
+		TTY:         IsTTY(ops.Stdin),
+		CPUs:        p.Limits.CPUs,
+		Memory:      p.Limits.Memory,
+		Mounts:      mounts,
+		Workdir:     p.Workdir,
+		Env:         st.Pass,
+		Entrypoint:  entry,
+		Image:       image,
+		Args:        ops.TestArgs,
+		Preparation: prep != nil,
+		NetworkNone: p.Network.Policy == initcfg.PolicyNone,
 	})
 	ops.Debugf("%s", strings.Join(argv, " "))
 
@@ -192,6 +246,16 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	}
 	if err := cmd.Start(); err != nil {
 		return 1, fmt.Errorf("%s: %w", ops.RunLabel, err)
+	}
+	var activeErr error
+	if prep != nil {
+		settled = false
+		activeErr = prep.Lease.Activate()
+		if activeErr != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			cancel()
+		}
 	}
 
 	done := make(chan struct{})
@@ -228,6 +292,18 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	waitErr := cmd.Wait()
 	close(done)
 	wg.Wait()
+	if prep != nil {
+		// A signaled sudo client might leave the actual Podman client alive.
+		settled = waitErr == nil
+		if exitErr, ok := waitErr.(*exec.ExitError); ok {
+			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
+				settled = ws.Exited() && ws.ExitStatus() < 128
+			}
+		}
+	}
+	if activeErr != nil {
+		return 1, activeErr
+	}
 
 	code, err := ExitCode(waitErr)
 	if err != nil {
@@ -241,4 +317,8 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		}
 	}
 	return code, nil
+}
+
+func finishPreparation(lease engine.PreparationLease, absent func(string) error) bool {
+	return lease.Settle() == nil && absent(lease.Runtime()) == nil && lease.ConfirmAbsent() == nil
 }

@@ -16,6 +16,14 @@ const (
 	PhaseSetup = "setup"
 )
 
+// Preparation paths are assigned by the launcher, not by project config.
+const (
+	PrepInput    = "/paddock/prep/input"
+	PrepSource   = "/paddock/prep/source"
+	PrepHome     = "/paddock/prep/home"
+	PreparedRoot = "/paddock/prepared"
+)
+
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
 	Profile   string            `json:"profile"`

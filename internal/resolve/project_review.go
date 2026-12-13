@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -31,6 +32,7 @@ type Review struct {
 	argv                                     []string
 	tools                                    []config.LockedTool
 	recipe, workerRecipe, misePin, bundlePin string
+	prepImage                                string
 	network                                  plan.Network
 	limits                                   plan.Limits
 	engine                                   string
@@ -41,6 +43,49 @@ func (r *Review) Digest() string         { return r.view.Prepare.Digest }
 func (r *Review) BlockedReason() string  { return r.view.Prepare.BlockedReason }
 func (r *Review) NeedsConsent() bool     { return r != nil && len(r.provisioning) != 0 }
 func (r *Review) Provisioning() []string { return slices.Clone(r.provisioning) }
+
+// PreparationInputs are detached from the reviewed snapshot. They do not
+// grant execution authority; callers must authorize the review first.
+type PreparationInputs struct {
+	Engine, Target, ImageTag, MisePin, Scope, Snapshot string
+	Network                                            plan.Network
+	Limits                                             plan.Limits
+	Manifest                                           string
+	Mise, Lock                                         []byte
+	Tools                                              []config.LockedTool
+	Argv                                               []string
+	Files                                              []PreparationFile
+}
+
+type PreparationFile struct {
+	Path string
+	Mode fs.FileMode
+	Data []byte
+}
+
+func (r *Review) PreparationInputs() (PreparationInputs, error) {
+	if r == nil || r.BlockedReason() != "" || (len(r.tools) == 0 && len(r.argv) == 0) {
+		return PreparationInputs{}, errors.New("project has no executable preparation inputs")
+	}
+	n := r.network
+	n.Hosts, n.Sets = slices.Clone(n.Hosts), slices.Clone(n.Sets)
+	d := newDigest("paddock/setup-snapshot")
+	d.tree(r.setup)
+	p := PreparationInputs{Engine: r.engine, Target: r.view.Prepare.Target, ImageTag: r.prepImage, MisePin: r.misePin,
+		Scope: r.scope.key(""), Snapshot: d.sum(), Network: n, Limits: r.limits, Argv: slices.Clone(r.argv),
+		Tools: slices.Clone(r.tools), Mise: slices.Clone(r.mise), Lock: slices.Clone(r.lock)}
+	if req := r.view.Requirements.Tools; req != nil {
+		p.Manifest = req.Manifest
+	}
+	for _, r := range r.setup {
+		mode := fs.FileMode(0600 | r.exec)
+		if r.directory {
+			mode = fs.ModeDir | 0700
+		}
+		p.Files = append(p.Files, PreparationFile{r.path, mode, slices.Clone(r.data)})
+	}
+	return p, nil
+}
 func (r *Review) Key() string {
 	return r.scope.key(r.profile)
 }
@@ -250,6 +295,12 @@ func (r *Resolver) review(p *plan.Plan, prof *config.Profile, m *Merged, o Optio
 			v.block("operator image recipe identity is unavailable")
 		} else {
 			v.recipe = recipe
+			v.prepImage, err = imgtag.EnsureChain(context.Background(), &plan.Plan{Image: p.Image}, imgtag.ChainOps{
+				ImageExists: func(context.Context, string) (bool, error) { return true, nil },
+			})
+			if err != nil {
+				v.block("operator preparation image tag is unavailable")
+			}
 		}
 	}
 	if pr.Tools != nil {

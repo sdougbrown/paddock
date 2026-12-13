@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+
+	"github.com/sdougbrown/paddock/internal/plan"
 )
 
 type Kind string
@@ -15,7 +17,7 @@ const (
 	Tools         Kind = "tools"
 	Dependencies  Kind = "dependencies"
 	layoutVersion      = 1
-	preparedRoot       = "/paddock/prepared/"
+	preparedRoot       = plan.PreparedRoot + "/"
 )
 
 // Identity describes the effective guest, never the invoking host.

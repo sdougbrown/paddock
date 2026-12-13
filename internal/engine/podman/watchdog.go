@@ -103,6 +103,10 @@ func RunWatchdog(args []string) int {
 // the removable directories as the watchdog's tail arguments. The handshake
 // lives in runstage.
 func (e *Engine) startWatchdog(name string, d runstage.RunDirs) (*runstage.WatchdogHandle, error) {
+	return e.startWatchdogWithCleanup(name, d, true)
+}
+
+func (e *Engine) startWatchdogWithCleanup(name string, d runstage.RunDirs, clean bool) (*runstage.WatchdogHandle, error) {
 	exe := e.selfExe
 	if exe == "" {
 		var err error
@@ -118,5 +122,9 @@ func (e *Engine) startWatchdog(name string, d runstage.RunDirs) (*runstage.Watch
 	if e.Sudo {
 		marker = "sudo"
 	}
-	return runstage.StartWatchdog(exe, entry, append([]string{e.bin(), marker, name, d.Root}, d.Removable()...))
+	tail := []string{e.bin(), marker, name, d.Root}
+	if clean {
+		tail = append(tail, d.Removable()...)
+	}
+	return runstage.StartWatchdog(exe, entry, tail)
 }

@@ -9,29 +9,40 @@ import (
 
 // runSpec is everything `podman run` needs. It holds no secret values.
 type runSpec struct {
-	Name       string
-	TTY        bool
-	CPUs       int
-	Memory     string
-	Mounts     []runstage.GuestMount
-	Workdir    string   // guest working directory
-	Env        []string // NAME=VALUE passed with -e
-	Entrypoint string
-	Image      string
-	Args       []string // arguments after the image
+	Name        string
+	TTY         bool
+	CPUs        int
+	Memory      string
+	Mounts      []runstage.GuestMount
+	Workdir     string   // guest working directory
+	Env         []string // NAME=VALUE passed with -e
+	Entrypoint  string
+	Image       string
+	Args        []string // arguments after the image
+	Preparation bool
+	NetworkNone bool
 }
 
 // runArgv builds the argument vector for `podman run`. label=disable keeps
 // the bind mounts readable on SELinux-enforcing hosts; sig-proxy=false keeps
 // signal delivery single-sourced in forwardSignals.
 func (e *Engine) runArgv(s runSpec) []string {
-	a := append(e.invocation(), "run", "--rm", "-i")
+	a := append(e.invocation(), "run", "--rm")
+	if !s.Preparation {
+		a = append(a, "-i")
+	}
 	if s.TTY {
 		a = append(a, "-t")
 	}
 	a = append(a, "--init", "--name", s.Name,
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"--security-opt", "label=disable", "--sig-proxy=false")
+	if s.Preparation {
+		a = append(a, "--pull=never", "--http-proxy=false", "--image-volume=ignore", "--log-driver=none")
+		if s.NetworkNone {
+			a = append(a, "--network=none")
+		}
+	}
 	if s.CPUs > 0 {
 		a = append(a, "--cpus", strconv.Itoa(s.CPUs))
 	}

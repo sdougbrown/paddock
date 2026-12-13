@@ -44,7 +44,7 @@ type catalog struct {
 	Leases      map[string]leaseRecord
 }
 
-func (s Store) path() string                    { return filepath.Join(resolve.CacheRoot(s.Home), "prepared") }
+func (s Store) path() string                    { return resolve.PreparedRoot(s.Home) }
 func (g generationRecord) dir(id string) string { return filepath.Join(string(g.Kind), id) }
 func (s Store) generation(id string, g generationRecord) Generation {
 	return Generation{id, filepath.Join(s.path(), g.dir(id), "output"), preparedRoot + id, slices.Clone(g.Bins)}

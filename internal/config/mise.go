@@ -14,7 +14,7 @@ var resolvedVersion = regexp.MustCompile(`^[0-9][A-Za-z0-9._+-]{0,127}$`)
 var toolName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // LockedTool identifies a target artifact without consulting mise or a source.
-type LockedTool struct{ Name, Requested, Locked, Checksum, URL string }
+type LockedTool struct{ Name, Requested, Locked, Checksum, URL, Bin string }
 
 type miseDocument struct {
 	Tools map[string]any `toml:"tools"`
@@ -69,7 +69,7 @@ func DecodeMise(name string, data, lock []byte, target string, hosts []string) (
 			return nil, errors.New("mise: unsupported tool or backend")
 		}
 		fields, tabular := requested.Tools[name].(map[string]any)
-		var version, manifestURL, manifestSHA string
+		var version, manifestURL, manifestSHA, bin string
 		if tabular {
 			for key, value := range fields {
 				text, ok := value.(string)
@@ -93,6 +93,7 @@ func DecodeMise(name string, data, lock []byte, target string, hosts []string) (
 					if !http || !toolName.MatchString(text) {
 						return nil, errors.New("mise: expected a portable bin name")
 					}
+					bin = text
 				default:
 					return nil, errors.New("mise: unsupported tool option")
 				}
@@ -134,7 +135,7 @@ func DecodeMise(name string, data, lock []byte, target string, hosts []string) (
 		if err := checkSource(artifact, hosts); err != nil {
 			return nil, err
 		}
-		tools = append(tools, LockedTool{name, version, item.Version, artifact.checksum, artifact.url})
+		tools = append(tools, LockedTool{name, version, item.Version, artifact.checksum, artifact.url, bin})
 	}
 	return tools, nil
 }

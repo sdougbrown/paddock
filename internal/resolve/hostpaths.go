@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/sdougbrown/paddock/internal/plan"
 )
@@ -14,24 +15,50 @@ import (
 // TrustRoot returns the reserved location regardless of whether grants exist.
 func TrustRoot(home string) string { return filepath.Join(StateRoot(home), "trust") }
 
+func PreparedRoot(home string) string { return filepath.Join(CacheRoot(home), "prepared") }
+
+// CheckPreparedMounts keeps the store out of ordinary mounts, including read-only aliases.
+func CheckPreparedMounts(home string, mounts []plan.Mount) error {
+	var sources []string
+	for _, m := range mounts {
+		sources = append(sources, m.Host)
+	}
+	return checkStorageMounts(PreparedRoot(home), "prepared", "bind", sources)
+}
+
 // CheckTrustMounts checks plan mounts and engine-owned writable sources.
 func CheckTrustMounts(home string, mounts []plan.Mount, writable ...string) error {
-	reserved, err := protectedPaths(TrustRoot(home), true)
-	if err != nil {
-		return fmt.Errorf("trust: resolve reserved storage: %w", err)
+	sources := append([]string(nil), writable...)
+	for _, m := range mounts {
+		if !m.ReadOnly {
+			sources = append(sources, m.Host)
+		}
 	}
-	checkBind := func(host string) error {
+	return checkStorageMounts(TrustRoot(home), "trust", "writable bind", sources)
+}
+
+func checkStorageMounts(root, storageName, bindName string, hosts []string) error {
+	reserved, err := protectedPaths(root, true)
+	if err != nil {
+		return fmt.Errorf("%s: resolve reserved storage: %w", storageName, err)
+	}
+	for _, host := range hosts {
 		if host == "" {
-			return nil
+			continue
 		}
 		for part := range strings.SplitSeq(host, string(filepath.Separator)) {
 			if part == ".." {
-				return fmt.Errorf("trust: writable bind %q contains parent traversal", host)
+				return fmt.Errorf("%s: %s %q contains parent traversal", storageName, bindName, host)
 			}
 		}
 		sources, err := protectedPaths(host, true)
+		if storageName == "prepared" && errors.Is(err, syscall.ENOTDIR) {
+			// An unreachable source cannot expose the store. Leave its ordinary
+			// mount error to the engine.
+			continue
+		}
 		if err != nil {
-			return fmt.Errorf("trust: resolve writable bind %q: %w", host, err)
+			return fmt.Errorf("%s: resolve %s %q: %w", storageName, bindName, host, err)
 		}
 		for _, source := range sources {
 			if source.dependency {
@@ -47,25 +74,12 @@ func CheckTrustMounts(home string, mounts []plan.Mount, writable ...string) erro
 					overlap, err = prospectiveOverlap(source.path, storage.path)
 				}
 				if err != nil {
-					return fmt.Errorf("trust: compare writable bind %q: %w", host, err)
+					return fmt.Errorf("%s: compare %s %q: %w", storageName, bindName, host, err)
 				}
 				if overlap {
-					return fmt.Errorf("writable bind %q overlaps reserved trust storage", host)
+					return fmt.Errorf("%s %q overlaps reserved %s storage", bindName, host, storageName)
 				}
 			}
-		}
-		return nil
-	}
-	for _, m := range mounts {
-		if !m.ReadOnly {
-			if err := checkBind(m.Host); err != nil {
-				return err
-			}
-		}
-	}
-	for _, host := range writable {
-		if err := checkBind(host); err != nil {
-			return err
 		}
 	}
 	return nil

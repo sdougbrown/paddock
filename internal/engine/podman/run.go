@@ -2,6 +2,7 @@ package podman
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 
@@ -19,7 +20,21 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if err := e.defaults(); err != nil {
 		return 1, err
 	}
-	return runstage.ContainerRun(ctx, p, o.Verify, e.containerOps())
+	ops := e.containerOps()
+	if prep := o.Preparation; prep != nil {
+		if o.Verify || prep.Lease == nil || prep.Stdout == nil || prep.Stderr == nil || !config.ValidDigest(prep.Image.ID) || prep.Image.OS != "linux" || prep.Image.Arch != "amd64" || p.Engine != config.EnginePodman || p.Phase != plan.PhaseSetup || len(p.Env) != 0 || p.Claude.Enabled || len(p.Claude.SeedFiles) != 0 || len(p.Claude.ManagedSettings) != 0 || (p.Network.Policy != initcfg.PolicyNone && p.Network.Policy != initcfg.PolicyAllowlist) {
+			return 1, errors.New("invalid container preparation request")
+		}
+		ops.Preparation = prep
+		ops.ConfirmAbsent = e.confirmAbsent
+		ops.EnsureImages = func(context.Context, *plan.Plan) (string, string, string, error) {
+			return e.stageInit(prep.Image.ID)
+		}
+		ops.Watchdog = func(name string, dirs runstage.RunDirs) (runstage.Finisher, error) {
+			return e.startWatchdogWithCleanup(name, dirs, false)
+		}
+	}
+	return runstage.ContainerRun(ctx, p, o.Verify, ops)
 }
 
 // containerOps carries the podman CLI's shape into the shared container
@@ -53,34 +68,40 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 			if err != nil {
 				return "", "", "", err
 			}
-			src, err := runstage.LocateInitBinary(e.getenv, os.Executable)
-			if err != nil {
-				return "", "", "", err
-			}
-			binDir, err := runstage.StageInitBinary(e.CacheRoot, src)
-			if err != nil {
-				return "", "", "", err
-			}
-			return image, binDir, initcfg.InitPath, nil
+			return e.stageInit(image)
 		},
 		Watchdog: func(name string, dirs runstage.RunDirs) (runstage.Finisher, error) {
 			return e.startWatchdog(name, dirs)
 		},
 		Argv: func(s runstage.ContainerArgv) []string {
 			return e.runArgv(runSpec{
-				Name:       s.Name,
-				TTY:        s.TTY,
-				CPUs:       s.CPUs,
-				Memory:     s.Memory,
-				Mounts:     s.Mounts,
-				Workdir:    s.Workdir,
-				Env:        s.Env,
-				Entrypoint: s.Entrypoint,
-				Image:      s.Image,
-				Args:       s.Args,
+				Name:        s.Name,
+				TTY:         s.TTY,
+				CPUs:        s.CPUs,
+				Memory:      s.Memory,
+				Mounts:      s.Mounts,
+				Workdir:     s.Workdir,
+				Env:         s.Env,
+				Entrypoint:  s.Entrypoint,
+				Image:       s.Image,
+				Args:        s.Args,
+				Preparation: s.Preparation,
+				NetworkNone: s.NetworkNone,
 			})
 		},
 	}
+}
+
+func (e *Engine) stageInit(image string) (string, string, string, error) {
+	src, err := runstage.LocateInitBinary(e.getenv, os.Executable)
+	if err != nil {
+		return "", "", "", err
+	}
+	dir, err := runstage.StageInitBinary(e.CacheRoot, src)
+	if err != nil {
+		return "", "", "", err
+	}
+	return image, dir, initcfg.InitPath, nil
 }
 
 // cli runs `podman args...` with its output discarded, bounded by

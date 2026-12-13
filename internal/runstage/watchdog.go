@@ -33,6 +33,15 @@ type WatchdogHandle struct {
 	cmd *exec.Cmd
 }
 
+// Identity records which watchdog acknowledged ownership of this run.
+func (w *WatchdogHandle) Identity() string { return fmt.Sprintf("watchdog:%d", w.cmd.Process.Pid) }
+
+// Abandon wakes the watchdog without claiming teardown, and reaps it.
+func (w *WatchdogHandle) Abandon() {
+	w.w.Close()
+	w.cmd.Wait()
+}
+
 // Finish tells the watchdog the run ended normally and reaps it.
 func (w *WatchdogHandle) Finish() {
 	w.w.Write([]byte{WatchdogDone})

@@ -67,3 +67,23 @@ func TestTrustMountMissingCaseAlias(t *testing.T) {
 		t.Fatalf("unrelated pending bind refused: %v", err)
 	}
 }
+
+func TestPreparedStorageMounts(t *testing.T) {
+	home := t.TempDir()
+	root := PreparedRoot(home)
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{root, CacheRoot(home), alias, filepath.Join(alias, "tools")} {
+		if err := CheckPreparedMounts(home, []plan.Mount{{Host: h, ReadOnly: true}}); err == nil {
+			t.Fatalf("exposed prepared storage via %q", h)
+		}
+	}
+	if err := CheckPreparedMounts(home, []plan.Mount{{Host: t.TempDir()}}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -34,16 +34,19 @@ func RunRoot(stateRoot, name string) string { return filepath.Join(resolve.RunsR
 
 // PreflightRun checks writable host paths without creating run directories.
 // An optional engine check sees the transcript path before the trust check.
-func PreflightRun(p *plan.Plan, home, stateRoot string, check func(string) error) (name, transcript string, err error) {
+func PreflightRun(p *plan.Plan, home, stateRoot, reservedName string, check func(string) error) (name, transcript string, err error) {
 	transcript = resolve.RunTranscriptDir(home, p)
 	if check != nil {
 		if err := check(transcript); err != nil {
 			return "", "", err
 		}
 	}
-	name, err = NewRunName()
-	if err != nil {
-		return "", "", err
+	name = reservedName
+	if name == "" {
+		name, err = NewRunName()
+		if err != nil {
+			return "", "", err
+		}
 	}
 	if err := resolve.CheckTrustMounts(home, p.Mounts, transcript, RunRoot(stateRoot, name)); err != nil {
 		return "", "", err

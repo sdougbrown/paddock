@@ -29,6 +29,14 @@ without launching an engine or materializing credentials. The review digest bind
 target, and operator prep capabilities. It is not a code audit or proof of sandbox support. This
 build refuses all project provisioning requests on `run`, regardless of the grant state.
 
+Internal executable preparation supports the vetted Linux amd64 mise HTTP single-file backend
+under rootful Podman. It stages only verified operator-local source bytes and the reviewed
+inputs, and uses an immutable local operator image. Setup gets a separate sandbox with only
+its snapshot, read-only tools and a fresh output; the run's workspace, credentials, and network
+policy are not carried over. Published outputs are mounted read-only at their install paths.
+Uncertain teardown retains the generation and staging rather than making them collectible.
+This is not support for online installation, arbitrary mise backends, or Apple/Bubblewrap prep.
+
 Grants are scoped to the canonical worktree root, its per-worktree Git directory, and the operator
 profile. All launches, including those without a manifest, refuse writable binds that overlap
 the reserved trust directory or can redirect its path. The guard checks workspace, cache, and

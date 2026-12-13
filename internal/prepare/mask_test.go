@@ -74,7 +74,7 @@ func TestPreparedMaskNative(t *testing.T) {
 				} else {
 					e = &bwrap.Engine{Home: home, Stdin: in, Stdout: out}
 				}
-				cmd := `test "$(cat /tmp/operator-home/sibling)" = sibling; test ! -e /tmp/operator-home/.cache/paddock/prepared/before; echo ready; read -r event; test "$event" = go; test ! -e /tmp/operator-home/.cache/paddock/prepared/after`
+				cmd := `test "$(cat /tmp/operator-home/sibling)" = sibling; test ! -e "$2/before"; echo ready; read -r event; test "$event" = go; test ! -e "$2/after"`
 				if name == "bwrap" {
 					cmd += `; test ! -e "$1/after"`
 				}
@@ -82,7 +82,7 @@ func TestPreparedMaskNative(t *testing.T) {
 				if err = os.Symlink(home, alias); err != nil {
 					t.Fatal(err)
 				}
-				p := &plan.Plan{Engine: name, Workdir: "/", Network: plan.Network{Policy: "none"}, Mounts: []plan.Mount{{Host: alias, Guest: "/tmp/operator-home", ReadOnly: true}}, Argv: []string{"/bin/sh", "-ec", cmd, "mask-test", root}}
+				p := &plan.Plan{Engine: name, Workdir: "/", Network: plan.Network{Policy: "none"}, Mounts: []plan.Mount{{Host: alias, Guest: "/tmp/operator-home", ReadOnly: true}}, Argv: []string{"/bin/sh", "-ec", cmd, "mask-test", root, resolve.PreparedRoot("/tmp/operator-home")}}
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				done := make(chan error, 1)

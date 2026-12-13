@@ -12,6 +12,28 @@ import (
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
+func TestLegacyPreparedSpecCache(t *testing.T) {
+	r, ws, opts := projectResolver(t)
+	put(t, filepath.Join(ws, "lock"), "pinned")
+	opts.Phase = "setup"
+	for _, ref := range []string{"prepared", "prepared/repo"} {
+		opts.Spec = ref
+		put(t, filepath.Join(r.Root.Dir, "projects", ref+".toml"), "[setup]\ncommand=['true']\ncache_key='lock'\ncache_dir='/var/cache/paddock/setup'\n")
+		p, err := r.Resolve(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, release, err := PrepareSetupCache(p.Setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+	}
+	if _, err := ReservePreparedRoot(r.Home); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSetupCacheHitAndMiss(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a", "b")
 	s := &plan.SetupPlan{CacheHost: dir}

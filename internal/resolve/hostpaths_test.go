@@ -84,7 +84,7 @@ func TestPreparedStorageMounts(t *testing.T) {
 		}
 	}
 	targets, err := PreparedMaskTargets(home, []plan.Mount{{Host: home, Guest: "/alias", ReadOnly: true}})
-	if err != nil || len(targets) != 1 || targets[0] != "/alias/.cache/paddock/prepared" {
+	if err != nil || len(targets) != 1 || targets[0] != PreparedRoot("/alias") {
 		t.Fatalf("mask targets = %v: %v", targets, err)
 	}
 	cache := filepath.Join(home, ".cache")

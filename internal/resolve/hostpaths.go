@@ -17,7 +17,8 @@ import (
 // TrustRoot returns the reserved location regardless of whether grants exist.
 func TrustRoot(home string) string { return filepath.Join(StateRoot(home), "trust") }
 
-func PreparedRoot(home string) string { return filepath.Join(CacheRoot(home), "prepared") }
+// The leading dot keeps this directory outside the setup cache's spec namespace.
+func PreparedRoot(home string) string { return filepath.Join(CacheRoot(home), ".prepared") }
 
 // PreparedMaskTargets computes where an ordinary read-only ancestor bind
 // would expose the store. Other aliases must be refused, not masked.

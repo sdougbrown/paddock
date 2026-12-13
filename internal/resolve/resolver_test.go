@@ -749,6 +749,25 @@ func TestSetupIgnoresUnavailableNamedWorkspace(t *testing.T) {
 	}
 }
 
+func TestContextSourceControlledByWritableWorkspace(t *testing.T) {
+	r, ws := testResolver(t, "", errors.New("no remote"))
+	alias := filepath.Join(ws, "redirect")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	via := filepath.Join(t.TempDir(), "context")
+	if err := os.Symlink(alias, via); err != nil {
+		t.Fatal(err)
+	}
+	useProfile(t, r, "[workspace]\nmode='rw'\n")
+	for _, source := range []string{filepath.Join(ws, "repo"), via} {
+		r.Source = fakeSource{specs: map[string]fakeSpec{"s": op("[context]\nreadonly=[" + strconv.Quote(source) + "]")}}
+		if _, err := r.Resolve(Options{Profile: "p", Spec: "s", Workspace: ws}); err == nil || !strings.Contains(err.Error(), "context.readonly") {
+			t.Fatalf("writable workspace controls %s: %v", source, err)
+		}
+	}
+}
+
 func TestMountPathRules(t *testing.T) {
 	real := func(ws string) string {
 		r, err := filepath.EvalSymlinks(ws)

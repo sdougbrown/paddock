@@ -439,8 +439,12 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 		}
 	}
 	profilePath := r.Root.ProfilePath(p.Profile)
+	var writableRoots []string
 	for i := range mounts {
 		setMountSource(p, i, profilePath)
+		if !mounts[i].ReadOnly {
+			writableRoots = append(writableRoots, mounts[i].Host)
+		}
 	}
 	add := func(key, owner, raw string) error {
 		host, err := ExpandHome(raw, r.Home)
@@ -467,6 +471,9 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 			}
 		}
 		if !hasMount(mounts, host) {
+			if err := checkContextSource(host, writableRoots); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
 			setMountSource(p, len(mounts), owner)
 			mounts = append(mounts, mount)
 		}
@@ -483,6 +490,30 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 		}
 	}
 	return mounts, nil
+}
+
+// A worker can replace a path component after the store mask check.
+// Include intermediate symlinks even when the endpoint is disjoint.
+func checkContextSource(host string, writableRoots []string) error {
+	if len(writableRoots) == 0 {
+		return nil
+	}
+	paths, err := protectedPaths(host, true)
+	if err != nil {
+		return err
+	}
+	for _, root := range writableRoots {
+		for _, part := range paths {
+			inside, err := hostPathContains(root, part.path)
+			if err != nil {
+				return err
+			}
+			if inside {
+				return fmt.Errorf("%q depends on writable workspace %q; use the workspace's readonly list for protected directories", host, root)
+			}
+		}
+	}
+	return nil
 }
 
 func setMountSource(p *plan.Plan, i int, source string) {

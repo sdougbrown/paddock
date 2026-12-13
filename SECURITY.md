@@ -38,13 +38,14 @@ Uncertain teardown retains the generation and staging rather than making them co
 This is not support for online installation, arbitrary mise backends, or Apple/Bubblewrap prep.
 Direct Podman runs ignore `containers.conf`, `CONTAINERS_CONF_OVERRIDE` and `mounts.conf`
 so these files cannot add host mounts outside the plan. Preparation also disables OCI hooks
-and health checks. It refuses sudo and does not fall back if local Podman cannot enforce
-those controls.
+and health checks. It excludes the host's `/etc/hosts` entries. It refuses sudo and does
+not fall back if local Podman cannot enforce those controls.
 
 Explicit legacy `PADDOCK_PODMAN_SUDO=1` runs trust the system Podman configuration.
 Paddock cannot check or mask volumes added by that configuration. Operators using this mode
 must exclude mounts exposing trust records, prepared storage, credentials or their ancestors.
 
+Extra read-only mounts cannot depend on paths inside a writable workspace in the same plan.
 Ordinary launches refuse direct or writable plan binds of the prepared store. An allowed read-only
 parent bind masks only the store subdirectory in the guest, not its siblings. Bubblewrap applies
 the mask to its implicit root bind too. When a mask is needed, launch may create an empty private

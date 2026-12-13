@@ -106,7 +106,7 @@ All defaults below apply when the key is omitted. `engine` is required.
 | `workspaces.<name>.path` | string; required per named workspace | Absolute or `~/` path to an existing directory. Run phase only. See [Multiple workspaces](#multiple-workspaces). |
 | `workspaces.<name>.mode` | string; `"ro"` | `"ro"` or `"rw"`, independent of the primary workspace. |
 | `workspaces.<name>.readonly` | array of strings; `[]` | Same rules as `workspace.readonly`, relative to this named root. |
-| `mounts.readonly` | array of strings; `[]` | Absolute host paths or `~/` paths. Mounts each read-only at the same guest path. A path cannot equal or contain any mounted workspace. |
+| `mounts.readonly` | array of strings; `[]` | Absolute host paths or `~/` paths. Mounts each read-only at the same guest path. A path cannot equal or contain any mounted workspace, or pass through a writable workspace. Use the workspace's `readonly` list for directories inside it. |
 | `network.policy` | string; `"none"` | `"allowlist"`, `"none"`, or `"host"`; see below. |
 | `network.run` | array of strings; `[]` | Names of spec egress sets for the run phase. With `allowlist`, at least one set and at least one resulting host are required. |
 | `network.setup` | array of strings; `[]` | Names of spec egress sets for setup, subject to the same allowlist requirements. |

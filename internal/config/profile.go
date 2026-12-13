@@ -21,8 +21,17 @@ type Profile struct {
 	Mounts      ProfileMounts             `toml:"mounts"`
 	Limits      Limits                    `toml:"limits"`
 	Claude      *ProfileClaude            `toml:"claude"`
+	Botfiles    *ProfileBotfiles          `toml:"botfiles"`
 	Hooks       *map[string]any           `toml:"hooks"`
 }
+
+type ProfileBotfiles struct {
+	Source  string `toml:"source"`
+	Adapter string `toml:"adapter"`
+}
+
+// ValidAdapter reports whether name is a single Botfiles adapter name.
+func ValidAdapter(name string) bool { return nameRe.MatchString(name) }
 
 type ProfileWorkspace struct {
 	Mode     string   `toml:"mode"`
@@ -79,6 +88,14 @@ var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 func (p *Profile) validate() error {
 	if p.Hooks != nil {
 		return fmt.Errorf("[hooks]: host hooks are not supported in v1")
+	}
+	if b := p.Botfiles; b != nil {
+		if b.Source == "" {
+			return fmt.Errorf("botfiles.source: required")
+		}
+		if b.Adapter != "" && !ValidAdapter(b.Adapter) {
+			return fmt.Errorf("botfiles.adapter: invalid adapter name")
+		}
 	}
 	if !slices.Contains(engines, p.Engine) {
 		return fmt.Errorf("engine: %q is not supported (want one of %q)", p.Engine, engines)

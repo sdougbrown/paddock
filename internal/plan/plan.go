@@ -18,21 +18,27 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
-	Profile   string     `json:"profile"`
-	Spec      string     `json:"spec"`
-	SpecChain []string   `json:"spec_chain"`
-	Engine    string     `json:"engine"`
-	Phase     string     `json:"phase"` // PhaseRun or PhaseSetup
-	Workspace string     `json:"workspace"`
-	Workdir   string     `json:"workdir"`
-	Image     ImagePlan  `json:"image"`
-	Mounts    []Mount    `json:"mounts"`
-	Env       []EnvVar   `json:"env"`
-	Network   Network    `json:"network"`
-	Limits    Limits     `json:"limits"`
-	Claude    ClaudePlan `json:"claude"`
-	Setup     *SetupPlan `json:"setup,omitempty"`
-	Argv      []string   `json:"argv"`
+	Profile   string        `json:"profile"`
+	Spec      string        `json:"spec"`
+	SpecChain []string      `json:"spec_chain"`
+	Engine    string        `json:"engine"`
+	Phase     string        `json:"phase"` // PhaseRun or PhaseSetup
+	Workspace string        `json:"workspace"`
+	Workdir   string        `json:"workdir"`
+	Image     ImagePlan     `json:"image"`
+	Mounts    []Mount       `json:"mounts"`
+	Env       []EnvVar      `json:"env"`
+	Network   Network       `json:"network"`
+	Limits    Limits        `json:"limits"`
+	Claude    ClaudePlan    `json:"claude"`
+	Botfiles  *BotfilesPlan `json:"botfiles,omitempty"`
+	Setup     *SetupPlan    `json:"setup,omitempty"`
+	Argv      []string      `json:"argv"`
+}
+
+type BotfilesPlan struct {
+	Source  string `json:"source"`
+	Adapter string `json:"adapter,omitempty"`
 }
 
 // ImagePlan lists spec image layers, root first. The base image is implicit

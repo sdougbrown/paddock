@@ -46,6 +46,9 @@ func TestPlanCommand(t *testing.T) {
 	if strings.Join(p.Argv, " ") != "claude" || p.Phase != "run" {
 		t.Errorf("argv %q phase %q", p.Argv, p.Phase)
 	}
+	if strings.Contains(stdout.String(), `"botfiles"`) {
+		t.Errorf("plan without [botfiles] contains botfiles: %s", stdout.String())
+	}
 
 	stdout.Reset()
 	stderr.Reset()
@@ -65,6 +68,21 @@ func TestPlanCommand(t *testing.T) {
 	}
 	if strings.Join(p.Argv, " ") != "claude -run X" {
 		t.Errorf("argv %q, want %q", p.Argv, []string{"claude", "-run", "X"})
+	}
+}
+
+func TestAdapterFlagRequiresBotfiles(t *testing.T) {
+	ws := planFixture(t)
+	for name, want := range map[string]string{
+		"plan":  "--adapter requires [botfiles] in the profile",
+		"run":   "--adapter requires [botfiles] in the profile",
+		"setup": "unknown flag",
+	} {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{name, "--profile", "fixer", "--spec", "afresh", "--workspace", ws, "--adapter", "poo", "--", "claude"}, &stdout, &stderr)
+		if code == 0 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("%s: exit %d, stderr %q, want %q", name, code, stderr.String(), want)
+		}
 	}
 }
 

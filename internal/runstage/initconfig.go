@@ -62,13 +62,14 @@ func BuildInitConfig(p *plan.Plan, in InitInput) (*initcfg.Config, error) {
 		return nil, errors.New("plan has no workdir")
 	}
 	cfg := &initcfg.Config{
-		Version:  initcfg.Version,
-		User:     in.User,
-		ProxyUID: proxyID,
-		ProxyGID: proxyID,
-		Workdir:  p.Workdir,
-		Argv:     p.Argv,
-		Verify:   in.Verify,
+		Version:     initcfg.Version,
+		User:        in.User,
+		ProxyUID:    proxyID,
+		ProxyGID:    proxyID,
+		Workdir:     p.Workdir,
+		Argv:        p.Argv,
+		Verify:      in.Verify,
+		HomeOverlay: p.Botfiles != nil && p.Phase != plan.PhaseSetup,
 		Network: initcfg.Network{
 			Policy:    p.Network.Policy,
 			Hosts:     p.Network.Hosts,

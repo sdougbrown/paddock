@@ -55,5 +55,10 @@ func Stage(p *plan.Plan, u initcfg.User, getenv func(string) string, tdir string
 	if err := CopySeedFiles(dirs, p.Claude.SeedFiles); err != nil {
 		return Staged{}, err
 	}
+	if cfg.HomeOverlay {
+		if err := StageBotfiles(dirs, p.Botfiles); err != nil {
+			return Staged{}, err
+		}
+	}
 	return Staged{Cfg: cfg, Settings: settings, Pass: pass}, nil
 }

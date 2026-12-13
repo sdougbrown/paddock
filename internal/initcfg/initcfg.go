@@ -17,9 +17,10 @@ const Version = 1
 const (
 	BinDir              = "/opt/paddock" // ro mount holding the paddock-init binary
 	InitPath            = "/opt/paddock/paddock-init"
-	StateDir            = "/run/paddock" // ro mount: init.json and seed/
+	StateDir            = "/run/paddock" // ro mount: init.json, seed/ and home-overlay/
 	ConfigPath          = "/run/paddock/init.json"
 	SeedDir             = "/run/paddock/seed"
+	HomeOverlayDir      = "/run/paddock/home-overlay"
 	SecretsDir          = "/run/paddock-secrets" // rw mount: secrets.env, unlinked by init after reading
 	SecretsPath         = "/run/paddock-secrets/secrets.env"
 	LogDir              = "/run/paddock-log" // rw mount: proxy denial and error logs
@@ -34,18 +35,19 @@ const (
 
 // Config is the full init configuration for one guest run.
 type Config struct {
-	Version  int        `json:"version"`
-	User     User       `json:"user"`
-	ProxyUID int        `json:"proxy_uid"`
-	ProxyGID int        `json:"proxy_gid"`
-	Workdir  string     `json:"workdir"`
-	Argv     []string   `json:"argv"`
-	Env      []string   `json:"env,omitempty"`     // non-secret NAME=VALUE for the agent
-	Secrets  string     `json:"secrets,omitempty"` // guest path of secrets.env
-	Network  Network    `json:"network"`
-	Claude   ClaudeHome `json:"claude"`
-	Mounts   []Mount    `json:"mounts,omitempty"` // guest mounts, for the verify ro checks
-	Verify   bool       `json:"verify"`
+	Version     int        `json:"version"`
+	User        User       `json:"user"`
+	ProxyUID    int        `json:"proxy_uid"`
+	ProxyGID    int        `json:"proxy_gid"`
+	Workdir     string     `json:"workdir"`
+	Argv        []string   `json:"argv"`
+	Env         []string   `json:"env,omitempty"`     // non-secret NAME=VALUE for the agent
+	Secrets     string     `json:"secrets,omitempty"` // guest path of secrets.env
+	Network     Network    `json:"network"`
+	Claude      ClaudeHome `json:"claude"`
+	HomeOverlay bool       `json:"home_overlay,omitempty"`
+	Mounts      []Mount    `json:"mounts,omitempty"` // guest mounts, for the verify ro checks
+	Verify      bool       `json:"verify"`
 }
 
 // User is the unprivileged guest account the agent runs as.

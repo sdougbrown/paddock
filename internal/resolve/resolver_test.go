@@ -440,6 +440,65 @@ func useProfile(t *testing.T, r *Resolver, body string) {
 	r.Root = config.Root{Dir: dir}
 }
 
+func TestResolveBotfiles(t *testing.T) {
+	r, ws := testResolver(t, "", errors.New("no remote"))
+	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	useProfile(t, r, "[workspace]\nmode = \"rw\"\n[botfiles]\nsource = \"~/portable\"\nadapter = \"poo\"\n")
+	source := filepath.Join(r.Home, "botfiles")
+	for _, dir := range []string{"shared", "harnesses/poo", "harnesses/opencode"} {
+		if err := os.MkdirAll(filepath.Join(source, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(source, filepath.Join(r.Home, "portable")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("poo", filepath.Join(source, "harnesses/link")); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ override, adapter, wantErr string }{
+		{"", "poo", ""}, {"opencode", "opencode", ""},
+		{"../poo", "", "invalid adapter name"}, {"missing", "", "harnesses/missing"},
+		{"link", "", "must be a directory"},
+	} {
+		t.Run("adapter="+tc.override, func(t *testing.T) {
+			p, err := r.Resolve(Options{Profile: "p", Spec: "afresh/scanner", Adapter: tc.override})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Resolve = %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil || p.Botfiles == nil || *p.Botfiles != (plan.BotfilesPlan{Source: real, Adapter: tc.adapter}) {
+				t.Fatalf("Resolve = %+v, %v; want Botfiles source %q adapter %q", p, err, real, tc.adapter)
+			}
+		})
+	}
+	shared := filepath.Join(source, "shared")
+	if err := os.Remove(shared); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Profile: "p", Spec: "afresh/scanner"}
+	for _, wantErr := range []string{"shared", "must be a directory"} {
+		if _, err := r.Resolve(o); err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("Resolve = %v, want %q", err, wantErr)
+		}
+		if wantErr == "shared" {
+			if err := os.Symlink("harnesses/poo", shared); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	o.Phase = plan.PhaseSetup
+	if p, err := r.Resolve(o); err != nil || p.Botfiles != nil {
+		t.Fatalf("setup with unusable Botfiles = %+v, %v", p, err)
+	}
+}
+
 func TestNamedWorkspaces(t *testing.T) {
 	r, ws := testResolver(t, "", errors.New("no remote"))
 	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), nil, 0o600); err != nil {

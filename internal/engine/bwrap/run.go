@@ -87,7 +87,11 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	st.Cfg.Claude.ManagedSettings = nil
 	fs := initcfg.NewHomeFS("/", st.Cfg)
 	fs.SeedDir = runstage.StagedSeedDir(dirs)
+	fs.HomeOverlayDir = runstage.StagedHomeOverlayDir(dirs)
 	settings := st.Settings
+	if settings != "" {
+		fs.Mounts[runstage.UserSettingsPath(home)] = true
+	}
 	if err := initcfg.PrepareHome(fs, st.Cfg); err != nil {
 		return 1, err
 	}

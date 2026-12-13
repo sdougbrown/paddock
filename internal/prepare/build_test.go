@@ -182,10 +182,26 @@ func TestPreparationFailurePreservesHostCause(t *testing.T) {
 
 func TestPrepPlanAuthority(t *testing.T) {
 	root, home, ws := t.TempDir(), t.TempDir(), t.TempDir()
-	r := fixtureReview(t, root, ws, home, "mise.toml", manifest, "", "[network]\npolicy='host'\n", "")
-	r.Env = []plan.EnvVar{{Name: "SECRET", Source: plan.SourceEnv, Ref: "SECRET"}}
-	r.Claude.Enabled = true
-	r.Mounts = append(r.Mounts, plan.Mount{Host: "/not-authorized", Guest: "/not-authorized"})
+	companion := t.TempDir()
+	profile := fmt.Sprintf(`[network]
+policy='host'
+[env]
+SECRET='env:SECRET'
+[claude]
+[mounts]
+readonly=[%q]
+`, companion)
+	r := fixtureReview(t, root, ws, home, "mise.toml", manifest, "", profile, "")
+	if len(r.Env) == 0 || !r.Claude.Enabled || r.Network.Policy != "host" {
+		t.Fatal("fixture did not resolve the worker's environment, Claude and host network")
+	}
+	workerMounts := make(map[string]bool)
+	for _, m := range r.Mounts {
+		workerMounts[m.Host] = true
+	}
+	if !workerMounts[companion] || !workerMounts[r.Workspace] {
+		t.Fatal("fixture did not mount both checkout and companion")
+	}
 	for _, failure := range []string{"install failed", "empty lookup", "invalid lookup"} {
 		t.Run(failure, func(t *testing.T) {
 			called := 0
@@ -198,7 +214,7 @@ func TestPrepPlanAuthority(t *testing.T) {
 					if !m.ReadOnly && !strings.HasPrefix(m.Guest, "/paddock/prepared/") {
 						t.Fatalf("unexpected write bind: %v", m)
 					}
-					if m.Host == ws || m.Host == "/not-authorized" {
+					if workerMounts[m.Host] {
 						t.Fatalf("checkout or companion leaked: %v", m)
 					}
 				}

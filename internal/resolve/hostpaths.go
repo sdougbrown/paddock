@@ -31,7 +31,7 @@ func PreparedMaskTargets(home string, mounts []plan.Mount, writable ...string) (
 		return nil, err
 	}
 	canonical := paths[len(paths)-1].path
-	var targets []string
+	mask := make([]string, len(mounts))
 	for i, m := range mounts {
 		if !m.ReadOnly {
 			if err := checkStorageMounts(root, "prepared", "writable bind", []string{m.Host}); err != nil {
@@ -61,8 +61,15 @@ func PreparedMaskTargets(home string, mounts []plan.Mount, writable ...string) (
 		if err := (plan.Mount{Guest: target}).Check(); err != nil {
 			return nil, errors.New("prepared storage mask overlaps an engine path")
 		}
+		mask[i] = target
+	}
+	var targets []string
+	for i, target := range mask {
+		if target == "" {
+			continue
+		}
 		for j, other := range mounts {
-			if i == j {
+			if mask[j] == target {
 				continue
 			}
 			g := path.Clean(other.Guest)

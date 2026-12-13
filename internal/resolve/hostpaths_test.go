@@ -87,6 +87,15 @@ func TestPreparedStorageMounts(t *testing.T) {
 	if err != nil || len(targets) != 1 || targets[0] != "/alias/.cache/paddock/prepared" {
 		t.Fatalf("mask targets = %v: %v", targets, err)
 	}
+	cache := filepath.Join(home, ".cache")
+	nested := []plan.Mount{{Host: home, Guest: home, ReadOnly: true}, {Host: cache, Guest: cache, ReadOnly: true}}
+	if got, err := PreparedMaskTargets(home, nested); err != nil || len(got) != 1 || got[0] != root {
+		t.Fatalf("equivalent read-only mounts: %v, %v", got, err)
+	}
+	nested[1].Host = t.TempDir()
+	if _, err := PreparedMaskTargets(home, nested); err == nil {
+		t.Fatal("accepted unrelated mount over the mask parent")
+	}
 	if _, err = PreparedMaskTargets(home, nil, alias); err == nil {
 		t.Fatal("implicit writable alias accepted")
 	}

@@ -20,7 +20,7 @@ func buildAwarePodman(t *testing.T) (bin string, calls func() [][]string) {
 	if err := os.WriteFile(names, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = __warm ] && exit 0\nprintf '%s\\037' \"$@\" >> " + log + "\necho >> " + log + "\n" +
+	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = --remote=false ] && shift\n[ \"$1\" = __warm ] && exit 0\nprintf '%s\\037' \"$@\" >> " + log + "\necho >> " + log + "\n" +
 		"case \"$1\" in\n image) if [ \"$2\" = ls ]; then\n" +
 		"  printf '[' > \"$d/out\"\n  first=1\n  while read -r n; do\n    [ -n \"$n\" ] || continue\n    [ $first = 1 ] || printf ',' >> \"$d/out\"\n    printf '{\"Names\":[\"%s\"]}' \"$n\" >> \"$d/out\"\n    first=0\n  done < \"$d/names\"\n  printf ']' >> \"$d/out\"\n  cat \"$d/out\"\nfi ;;\n" +
 		" build) prev=\"\"; for a in \"$@\"; do if [ \"$prev\" = -t ]; then echo \"localhost/$a\" >> \"$d/names\"; fi; prev=\"$a\"; done ;;\n" +

@@ -68,16 +68,17 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 		},
 		Argv: func(s runstage.ContainerArgv) []string {
 			return e.runArgv(runSpec{
-				Name:       s.Name,
-				TTY:        s.TTY,
-				CPUs:       s.CPUs,
-				Memory:     s.Memory,
-				Mounts:     s.Mounts,
-				Workdir:    s.Workdir,
-				Env:        s.Env,
-				Entrypoint: s.Entrypoint,
-				Image:      s.Image,
-				Args:       s.Args,
+				Name:        s.Name,
+				TTY:         s.TTY,
+				NetworkNone: s.NetworkNone,
+				CPUs:        s.CPUs,
+				Memory:      s.Memory,
+				Mounts:      s.Mounts,
+				Workdir:     s.Workdir,
+				Env:         s.Env,
+				Entrypoint:  s.Entrypoint,
+				Image:       s.Image,
+				Args:        s.Args,
 			})
 		},
 	}

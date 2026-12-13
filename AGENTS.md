@@ -1,6 +1,6 @@
 # paddock
 
-paddock runs one command in a sandbox (an Apple `container` VM, a rootful podman container, or a
+paddock runs one command in a sandbox (an Apple `container` VM, a rootless podman container, or a
 bubblewrap namespace) with a resolved set of mounts, limits, and network policy.
 
 ## Layering rule
@@ -42,8 +42,8 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
 - `internal/engine`: the Engine interface between a plan and the runtime that runs it
 - `internal/engine/applecontainer`: the Apple `container` engine: image chain, mounts, run argv,
   init config, per-run directories
-- `internal/engine/podman`: the rootful podman engine; the same shape over the `podman` CLI, with
-  `--security-opt label=disable` for SELinux hosts and `Sudo` for rootful access
+- `internal/engine/podman`: the Podman engine; direct rootless by default, with
+  `--security-opt label=disable` for SELinux hosts and explicit `Sudo` for legacy rootful access
 - `internal/engine/bwrap`: the bubblewrap engine, tier-0 same-user isolation: no image, no
   paddock-init, host or none egress only
 - `internal/runstage`: the host-side run staging both engines share: run directories, mounts,
@@ -113,7 +113,7 @@ comparison — macOS resolves `/var` to `/private/var`.
   PRs. Before tagging a release, run `make container-test` on the integrated candidate on Apple
   silicon with Apple `container`. Record the tested commit, macOS and runtime versions, and result.
   A missing or failing run blocks release. Keep macOS CI and Darwin vet/build checks on PRs.
-- `make container-test` also covers the podman engine when run on a Linux host with rootful podman
+- `make container-test` also covers the podman engine when run on a Linux host with Podman
   (`TestPodmanRealInit`, gated on `PADDOCK_PODMAN_TESTS=1`; set `PADDOCK_PODMAN_SUDO=1` when podman
   is reached through sudo). Changes to `internal/engine/podman`, the shared run loop, or
   `internal/guest/pinit` need a passing Linux run before merge.

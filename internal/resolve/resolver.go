@@ -229,11 +229,76 @@ func workspaceMounts(ws, name string, w config.ProfileWorkspace) ([]plan.Mount, 
 	return mounts, nil
 }
 
+type operatorPath struct {
+	name, path string
+	dangling   bool
+	aliases    []protectedPath
+}
+
+func (r *Resolver) operatorPaths(p *plan.Plan, label string) ([]operatorPath, error) {
+	protected := []operatorPath{
+		{name: "managed home state", path: filepath.Join(r.Home, ".claude")},
+		{name: "managed home state", path: filepath.Join(r.Home, ".claude.json"), dangling: true},
+		{name: "transcript root", path: TranscriptRoot(r.Home)},
+		{name: "config root", path: r.Root.Dir},
+		{name: "config profiles", path: filepath.Join(r.Root.Dir, "profiles")},
+		{name: "config projects", path: filepath.Join(r.Root.Dir, "projects")},
+		{name: "cache root", path: CacheRoot(r.Home)},
+		{name: "cache binaries", path: filepath.Join(CacheRoot(r.Home), "bin")},
+		{name: "state root", path: StateRoot(r.Home)},
+		{name: "run state", path: filepath.Join(StateRoot(r.Home), "runs")},
+		{name: "config file", path: r.Root.ProfilePath(p.Profile)},
+	}
+	if source, ok := r.Source.(RootSource); ok {
+		for _, ref := range p.SpecChain {
+			protected = append(protected, operatorPath{name: "config file", path: source.Root.SpecPath(ref)})
+		}
+	}
+	for i := range protected {
+		op := &protected[i]
+		var err error
+		op.aliases, err = protectedPaths(op.path, op.dangling)
+		if err != nil {
+			return nil, fmt.Errorf("%s: resolve %s: %w", label, op.name, err)
+		}
+	}
+	return protected, nil
+}
+
+func checkProtectedOverlap(label, root string, protected []operatorPath) error {
+	for _, op := range protected {
+		for _, alias := range op.aliases {
+			check := hostPathsOverlap
+			if alias.dependency {
+				check = hostPathContains
+			}
+			overlap, err := check(root, alias.path)
+			if err != nil {
+				return fmt.Errorf("%s: compare %s: %w", label, op.name, err)
+			}
+			if overlap {
+				return fmt.Errorf("%s: %q overlaps %s %q", label, root, op.name, alias.path)
+			}
+		}
+	}
+	return nil
+}
+
 func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan.Mount, error) {
 	ws := p.Workspace
 	mounts, err := workspaceMounts(ws, "", prof.Workspace)
 	if err != nil {
 		return nil, err
+	}
+	var protected []operatorPath
+	if prof.Workspace.Mode == "rw" {
+		protected, err = r.operatorPaths(p, "workspace")
+		if err != nil {
+			return nil, err
+		}
+		if err := checkProtectedOverlap("workspace", ws, protected); err != nil {
+			return nil, err
+		}
 	}
 	roots := []string{ws}
 	if p.Phase == plan.PhaseRun && len(prof.Workspaces) > 0 {
@@ -241,34 +306,10 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 		if err != nil {
 			return nil, fmt.Errorf("workspaces: resolve home: %w", err)
 		}
-		type operatorPath struct {
-			name, path string
-			dangling   bool
-			aliases    []protectedPath
-		}
-		protected := []operatorPath{
-			{name: "managed home state", path: filepath.Join(r.Home, ".claude")},
-			{name: "managed home state", path: filepath.Join(r.Home, ".claude.json"), dangling: true},
-			{name: "transcript root", path: TranscriptRoot(r.Home)},
-			{name: "config root", path: r.Root.Dir},
-			{name: "config profiles", path: filepath.Join(r.Root.Dir, "profiles")},
-			{name: "config projects", path: filepath.Join(r.Root.Dir, "projects")},
-			{name: "cache root", path: CacheRoot(r.Home)},
-			{name: "cache binaries", path: filepath.Join(CacheRoot(r.Home), "bin")},
-			{name: "state root", path: StateRoot(r.Home)},
-			{name: "run state", path: filepath.Join(StateRoot(r.Home), "runs")},
-			{name: "config file", path: r.Root.ProfilePath(p.Profile)},
-		}
-		if source, ok := r.Source.(RootSource); ok {
-			for _, ref := range p.SpecChain {
-				protected = append(protected, operatorPath{name: "config file", path: source.Root.SpecPath(ref)})
-			}
-		}
-		for i := range protected {
-			p := &protected[i]
-			p.aliases, err = protectedPaths(p.path, p.dangling)
+		if protected == nil {
+			protected, err = r.operatorPaths(p, "workspaces")
 			if err != nil {
-				return nil, fmt.Errorf("workspaces: resolve %s: %w", p.name, err)
+				return nil, err
 			}
 		}
 		for _, name := range sortedKeys(prof.Workspaces) {
@@ -298,20 +339,8 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan
 			if dir != root {
 				return nil, fmt.Errorf("workspaces.%s.path: use the resolved path %q instead of a symlink", name, root)
 			}
-			for _, p := range protected {
-				for _, alias := range p.aliases {
-					check := hostPathsOverlap
-					if alias.dependency {
-						check = hostPathContains
-					}
-					overlap, err := check(root, alias.path)
-					if err != nil {
-						return nil, fmt.Errorf("workspaces.%s.path: compare %s: %w", name, p.name, err)
-					}
-					if overlap {
-						return nil, fmt.Errorf("workspaces.%s.path: %q overlaps %s %q", name, root, p.name, alias.path)
-					}
-				}
+			if err := checkProtectedOverlap("workspaces."+name+".path", root, protected); err != nil {
+				return nil, err
 			}
 			extra, err := workspaceMounts(root, name, w.ProfileWorkspace)
 			if err != nil {

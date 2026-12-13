@@ -70,16 +70,17 @@ type ContainerOps struct {
 // ContainerArgv is everything the runtime's argv builder needs. It holds no
 // secret values.
 type ContainerArgv struct {
-	Name       string
-	TTY        bool
-	CPUs       int
-	Memory     string
-	Mounts     []GuestMount
-	Workdir    string
-	Env        []string
-	Entrypoint string
-	Image      string
-	Args       []string
+	Name        string
+	TTY         bool
+	NetworkNone bool
+	CPUs        int
+	Memory      string
+	Mounts      []GuestMount
+	Workdir     string
+	Env         []string
+	Entrypoint  string
+	Image       string
+	Args        []string
 }
 
 // OrphanStopGrace is the stop grace, in seconds, for a container whose
@@ -166,16 +167,17 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	}
 
 	argv := ops.Argv(ContainerArgv{
-		Name:       name,
-		TTY:        IsTTY(ops.Stdin),
-		CPUs:       p.Limits.CPUs,
-		Memory:     p.Limits.Memory,
-		Mounts:     mounts,
-		Workdir:    p.Workdir,
-		Env:        st.Pass,
-		Entrypoint: entry,
-		Image:      image,
-		Args:       ops.TestArgs,
+		Name:        name,
+		TTY:         IsTTY(ops.Stdin),
+		NetworkNone: p.Network.Policy == initcfg.PolicyNone,
+		CPUs:        p.Limits.CPUs,
+		Memory:      p.Limits.Memory,
+		Mounts:      mounts,
+		Workdir:     p.Workdir,
+		Env:         st.Pass,
+		Entrypoint:  entry,
+		Image:       image,
+		Args:        ops.TestArgs,
 	})
 	ops.Debugf("%s", strings.Join(argv, " "))
 

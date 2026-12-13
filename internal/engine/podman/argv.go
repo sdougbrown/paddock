@@ -9,16 +9,17 @@ import (
 
 // runSpec is everything `podman run` needs. It holds no secret values.
 type runSpec struct {
-	Name       string
-	TTY        bool
-	CPUs       int
-	Memory     string
-	Mounts     []runstage.GuestMount
-	Workdir    string   // guest working directory
-	Env        []string // NAME=VALUE passed with -e
-	Entrypoint string
-	Image      string
-	Args       []string // arguments after the image
+	Name        string
+	TTY         bool
+	NetworkNone bool
+	CPUs        int
+	Memory      string
+	Mounts      []runstage.GuestMount
+	Workdir     string   // guest working directory
+	Env         []string // NAME=VALUE passed with -e
+	Entrypoint  string
+	Image       string
+	Args        []string // arguments after the image
 }
 
 // runArgv builds the argument vector for `podman run`. label=disable keeps
@@ -32,6 +33,12 @@ func (e *Engine) runArgv(s runSpec) []string {
 	a = append(a, "--init", "--name", s.Name,
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"--security-opt", "label=disable", "--sig-proxy=false")
+	if !e.Sudo {
+		a = append(a, "--userns=keep-id", "--user=0:0", "--passwd=false")
+		if s.NetworkNone {
+			a = append(a, "--network=none")
+		}
+	}
 	if s.CPUs > 0 {
 		a = append(a, "--cpus", strconv.Itoa(s.CPUs))
 	}

@@ -100,9 +100,8 @@ printf '#!%%s\n' "$(command -v fixture)" > "$PADDOCK_OUTPUT/stable" && chmod 700
 			if name == ".mise.toml" {
 				m = strings.Split(manifest, "checksum")[0]
 			}
-			r := fixtureReview(t, root, ws, home, name, m, cfg, "[network]\npolicy='host'\n", "dockerfile='layer/Dockerfile'\n")
-			r.Env = []plan.EnvVar{{Name: "SECRET", Ref: "SECRET", Source: plan.SourceEnv}}
-			r.Mounts = append(r.Mounts, plan.Mount{Host: companion, Guest: companion})
+			r := fixtureReview(t, root, ws, home, name, m, cfg, workerProfile(companion), "dockerfile='layer/Dockerfile'\n")
+			checkWorkerProfile(t, r, companion)
 			e := &podman.Engine{Home: home, Getenv: func(k string) string {
 				switch k {
 				case "PADDOCK_INIT":

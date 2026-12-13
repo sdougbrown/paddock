@@ -180,27 +180,41 @@ func TestPreparationFailurePreservesHostCause(t *testing.T) {
 	}
 }
 
-func TestPrepPlanAuthority(t *testing.T) {
-	root, home, ws := t.TempDir(), t.TempDir(), t.TempDir()
-	companion := t.TempDir()
-	profile := fmt.Sprintf(`[network]
+func workerProfile(companion string) string {
+	return fmt.Sprintf(`[network]
 policy='host'
 [env]
 SECRET='env:SECRET'
-[claude]
 [mounts]
 readonly=[%q]
 `, companion)
-	r := fixtureReview(t, root, ws, home, "mise.toml", manifest, "", profile, "")
-	if len(r.Env) == 0 || !r.Claude.Enabled || r.Network.Policy != "host" {
-		t.Fatal("fixture did not resolve the worker's environment, Claude and host network")
+}
+
+func checkWorkerProfile(t *testing.T, r *resolve.Resolution, companion string) map[string]bool {
+	t.Helper()
+	if len(r.Env) != 1 || r.Env[0].Name != "SECRET" || r.Env[0].Source != plan.SourceEnv || r.Env[0].Ref != "SECRET" || r.Network.Policy != "host" {
+		t.Fatal("fixture did not resolve the worker's credential and host network")
 	}
 	workerMounts := make(map[string]bool)
 	for _, m := range r.Mounts {
+		if m.Host == companion && !m.ReadOnly {
+			t.Fatal("fixture companion must be read-only")
+		}
 		workerMounts[m.Host] = true
 	}
 	if !workerMounts[companion] || !workerMounts[r.Workspace] {
 		t.Fatal("fixture did not mount both checkout and companion")
+	}
+	return workerMounts
+}
+
+func TestPrepPlanAuthority(t *testing.T) {
+	root, home, ws := t.TempDir(), t.TempDir(), t.TempDir()
+	companion := t.TempDir()
+	r := fixtureReview(t, root, ws, home, "mise.toml", manifest, "", workerProfile(companion)+"[claude]\n", "")
+	workerMounts := checkWorkerProfile(t, r, companion)
+	if !r.Claude.Enabled {
+		t.Fatal("fixture did not enable Claude for the worker")
 	}
 	for _, failure := range []string{"install failed", "empty lookup", "invalid lookup"} {
 		t.Run(failure, func(t *testing.T) {

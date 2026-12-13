@@ -17,11 +17,13 @@ import (
 
 // Options selects what to resolve.
 type Options struct {
-	Profile   string
-	Spec      string // explicit spec ref; empty selects automatically
-	Workspace string // empty means the current directory
-	Phase     string // empty means plan.PhaseRun
-	Argv      []string
+	Profile      string
+	Spec         string // explicit spec ref; empty selects automatically
+	Workspace    string // empty means the current directory
+	Phase        string // empty means plan.PhaseRun
+	Argv         []string
+	OperatorOnly bool                        // verification, not an ordinary run
+	CheckProject func(*config.Project) error // before reading any provisioning inputs
 }
 
 // Resolver builds Plans from a config root.
@@ -58,6 +60,31 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	var project *config.Project
+	var scope checkout
+	if phase == plan.PhaseRun && !o.OperatorOnly {
+		var tree *projectTree
+		var data []byte
+		scope, tree, data, err = discoverProject(ws, o.Workspace != "")
+		if err != nil {
+			return nil, err
+		}
+		if tree != nil {
+			defer tree.root.Close()
+			project, err = config.DecodeProject(data)
+			if err != nil {
+				return nil, err
+			}
+			if o.CheckProject != nil {
+				if err := o.CheckProject(project); err != nil {
+					return nil, err
+				}
+			}
+			if err := tree.revalidate(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	ref, err := r.selectSpec(o, prof, ws)
 	if err != nil {
 		return nil, err
@@ -92,6 +119,11 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	p.Limits = plan.Limits{CPUs: prof.Limits.CPUs, Memory: prof.Limits.Memory}
 	if p.Claude, err = r.claude(prof, merged, phase, p.Mounts); err != nil {
 		return nil, err
+	}
+	if project != nil {
+		if err := protectProject(p, project, scope.root, r.Root.ProfilePath(o.Profile)); err != nil {
+			return nil, err
+		}
 	}
 	if len(merged.Setup.Command) > 0 {
 		if p.Setup, err = setupPlan(ref, merged.Setup); err != nil {

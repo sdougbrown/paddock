@@ -115,6 +115,14 @@ func (r Root) load(path string, v validator) error {
 // with path; decode errors add line:column and the key, and unknown keys name
 // each key with its position.
 func decode(path string, data []byte, v validator) error {
+	return decodeTOML(path, data, v, false)
+}
+
+func decodeProject(path string, data []byte, v validator) error {
+	return decodeTOML(path, data, v, true)
+}
+
+func decodeTOML(path string, data []byte, v validator, untrusted bool) error {
 	dec := toml.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -122,13 +130,20 @@ func decode(path string, data []byte, v validator) error {
 		if errors.As(err, &sm) {
 			msgs := make([]string, 0, len(sm.Errors))
 			for i := range sm.Errors {
-				msgs = append(msgs, locate(path, &sm.Errors[i], "unknown key"))
+				msgs = append(msgs, locate(path, &sm.Errors[i], "unknown key", untrusted))
 			}
 			return errors.New(strings.Join(msgs, "\n"))
 		}
 		var de *toml.DecodeError
 		if errors.As(err, &de) {
-			return errors.New(locate(path, de, de.Error()))
+			msg := de.Error()
+			if untrusted {
+				msg = "invalid TOML syntax or field type"
+			}
+			return errors.New(locate(path, de, msg, untrusted))
+		}
+		if untrusted {
+			return fmt.Errorf("%s: invalid TOML", path)
 		}
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -140,10 +155,17 @@ func decode(path string, data []byte, v validator) error {
 
 // locate formats a decode error as <path>:<line>:<col>: <key>: <message>,
 // omitting the key when the error carries none.
-func locate(path string, de *toml.DecodeError, msg string) string {
+func locate(path string, de *toml.DecodeError, msg string, untrusted bool) string {
 	row, col := de.Position()
 	out := fmt.Sprintf("%s:%d:%d: ", path, row, col)
 	if key := strings.Join(de.Key(), "."); key != "" {
+		if untrusted {
+			if strings.Contains(key, "://") || strings.Contains(key, "@") {
+				key = "(redacted key)"
+			} else {
+				key = fmt.Sprintf("%q", key)
+			}
+		}
 		out += key + ": "
 	}
 	return out + msg

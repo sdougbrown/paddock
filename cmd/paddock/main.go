@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/sdougbrown/cli-contract"
 
@@ -204,11 +205,13 @@ func newRunCmd() *clicontract.Command {
 				return nil, errors.New("--verify takes no command")
 			}
 			o := resolve.Options{
-				Profile:   inv.Flags["profile"],
-				Spec:      inv.Flags["spec"],
-				Workspace: inv.Flags["workspace"],
-				Phase:     "run",
-				Argv:      inv.Args,
+				Profile:      inv.Flags["profile"],
+				Spec:         inv.Flags["spec"],
+				Workspace:    inv.Flags["workspace"],
+				Phase:        "run",
+				Argv:         inv.Args,
+				OperatorOnly: inv.Bools["verify"],
+				CheckProject: checkWiredProject,
 			}
 			p, err := resolvePlan(o)
 			if err != nil {
@@ -231,6 +234,23 @@ func newRunCmd() *clicontract.Command {
 	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
 	planFlagDecls(cmd)
 	return cmd
+}
+
+func checkWiredProject(p *config.Project) error {
+	var unwired []string
+	if p.Tools != nil {
+		unwired = append(unwired, "tools")
+	}
+	if p.Setup != nil {
+		unwired = append(unwired, "setup")
+	}
+	if p.Botfiles != nil {
+		unwired = append(unwired, "botfiles")
+	}
+	if len(unwired) > 0 {
+		return fmt.Errorf("%s: project %s not wired in this build; use paddock plan to inspect the request", config.ProjectFile, strings.Join(unwired, ", "))
+	}
+	return nil
 }
 
 // newSetupCmd runs the spec's setup command in a paddock with the dependency

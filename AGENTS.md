@@ -32,6 +32,9 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
   `podman.Dispatch` before any other argument handling. Without those calls Run cannot start its
   watchdog, so every run fails.
 - `internal/config`: strict TOML types and loaders for profiles and specs, config root
+- `internal/botfiles`: the portable home installer and its reviewed SHA-256. Edit `install.py`
+  here, update `Digest` after review, and run `go generate ./internal/botfiles` to refresh the
+  standalone copy in `examples/botfiles`.
 - `internal/resolve`: extends chain, trust rules, value sources, spec selection, mounts
 - `internal/plan`: the Plan struct produced by resolve and consumed by engines, and the mount rule
   (`Mount.Check`) both apply

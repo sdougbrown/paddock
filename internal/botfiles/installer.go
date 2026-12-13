@@ -3,6 +3,9 @@ package botfiles
 
 import _ "embed"
 
+// The standalone starter must work after copying examples/botfiles alone.
+//go:generate cp install.py ../../examples/botfiles/install.py
+
 //go:embed install.py
 var installer string
 

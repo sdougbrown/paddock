@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sdougbrown/paddock/examples/botfiles"
 	"github.com/sdougbrown/paddock/images"
+	"github.com/sdougbrown/paddock/internal/botfiles"
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/imgtag"
 	"github.com/sdougbrown/paddock/internal/initcfg"

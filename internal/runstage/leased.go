@@ -3,6 +3,7 @@ package runstage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -93,18 +94,24 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 	if started {
 		_, readErr = io.ReadFull(report, frame[:1])
 	}
-	if readErr == nil && frame[0] == leaseReaped {
+	if readErr == nil && (frame[0] == leaseReaped || frame[0] == leaseFailed) {
 		_, readErr = io.ReadFull(report, frame[1:])
 	}
 	w.w.Close()
 	waitErr := cmd.Wait() // drains the worker's stdout/stderr copies
-	if readErr != nil || waitErr != nil {
-		return result, errors.New("leased runtime teardown not proven")
+	if readErr != nil || !cmd.ProcessState.Success() {
+		return result, errors.Join(errors.New("leased runtime teardown not proven"), waitErr)
+	}
+	if waitErr != nil {
+		return result, fmt.Errorf("leased runtime stream copy: %w", waitErr)
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
 	if !started || frame[0] != leaseReaped {
+		if frame[0] == leaseFailed && frame[1] != 0 {
+			return result, fmt.Errorf("leased runtime start: %w", syscall.Errno(frame[1]))
+		}
 		return result, errors.New("leased runtime start failed")
 	}
 	result.Code = int(frame[1])
@@ -199,10 +206,12 @@ func ServeLeased(claim func() (engine.RuntimeOwner, error), client *exec.Cmd, st
 	if err != nil {
 		return 2
 	}
+	defer removeSecretsFile(dirs.Secrets)
 	_, ackErr := report.Write([]byte{WatchdogReady})
 	var b [1]byte
 	started, settled, code := false, true, 1
 	var activeErr error
+	var startErrno syscall.Errno
 	if ackErr == nil {
 		if n, _ := control.Read(b[:]); n == 1 && b[0] == leaseStart && !controllerGone(control) {
 			if err := client.Start(); err == nil {
@@ -220,6 +229,9 @@ func ServeLeased(claim func() (engine.RuntimeOwner, error), client *exec.Cmd, st
 					ws, ok := client.ProcessState.Sys().(syscall.WaitStatus)
 					settled = err == nil && ok && ws.Exited()
 				}
+			} else {
+				// Report only the OS cause, never client argv or environment.
+				errors.As(err, &startErrno)
 			}
 		}
 	}
@@ -234,7 +246,7 @@ func ServeLeased(claim func() (engine.RuntimeOwner, error), client *exec.Cmd, st
 	if started {
 		report.Write([]byte{leaseReaped, byte(code)})
 	} else {
-		report.Write([]byte{leaseFailed})
+		report.Write([]byte{leaseFailed, byte(startErrno)})
 	}
 	return 0
 }

@@ -109,14 +109,14 @@ func SignalName(sig os.Signal) (string, bool) {
 // to SecretsGrace for paddock-init to unlink the secrets file at path's
 // directory before removing it. If the guest is not running within
 // SecretsStartWait, it removes the file anyway, so a slow or failed boot
-// cannot leave it on the host for the whole run. When done closes it returns
-// at once; the caller then removes the secrets dir.
+// cannot leave it on the host for the whole run. A failed teardown may
+// retain the mount directory, so unlink the file even when done closes.
 func (s *Supervisor) RemoveSecretsOnceRunning(name, dir string, done <-chan struct{}) {
+	defer removeSecretsFile(dir)
 	file := filepath.Join(dir, SecretsFile)
 	startBy := time.Now().Add(s.ops.SecretsStartWait)
 	for !s.ops.IsRunning(name) {
 		if time.Now().After(startBy) {
-			os.Remove(file)
 			return
 		}
 		select {
@@ -136,5 +136,10 @@ func (s *Supervisor) RemoveSecretsOnceRunning(name, dir string, done <-chan stru
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	os.Remove(file)
+}
+
+func removeSecretsFile(dir string) {
+	if dir != "" {
+		os.Remove(filepath.Join(dir, SecretsFile))
+	}
 }

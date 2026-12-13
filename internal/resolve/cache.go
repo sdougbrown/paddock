@@ -34,6 +34,9 @@ func CacheDir(home, ref, workdir, keyFile string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("setup.cache_key: %w", err)
 	}
+	if ref == "" {
+		ref = "_project"
+	}
 	return filepath.Join(CacheRoot(home), filepath.FromSlash(ref), hex.EncodeToString(sum)[:16]), nil
 }
 

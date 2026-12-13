@@ -28,9 +28,10 @@ func Hash(workspace string, p *config.Project) (string, error) {
 		p = loaded
 	}
 	h := sha256.New()
-	h.Write(p.Manifest)
-	h.Write(p.MiseTOML)
-	h.Write(p.MiseLock)
+	for _, part := range [][]byte{p.Manifest, p.MiseTOML, p.MiseLock} {
+		fmt.Fprintf(h, "%d\n", len(part))
+		h.Write(part)
+	}
 	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
 }
 

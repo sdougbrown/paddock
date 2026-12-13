@@ -125,7 +125,7 @@ tools.'aqua:org/tool'='2'`)
 		t.Fatal(err)
 	}
 	data := "[tools]\n\"aqua:org/tool\" = \"2\"\n\"node\" = \"22\"\n"
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte("linux-arm64\n"+data+"\n")))[:16]
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\n%s%d\n%s0\n", len("linux-arm64"), "linux-arm64", len(data), data))))[:16]
 	if len(p.SpecChain) != 0 || len(p.Mounts) != 3 || !p.Mounts[2].ReadOnly || len(p.Env) != 2 || p.Env[0].Value != "added" || string(p.Tools.MiseTOML) != data || p.Tools.Hash != key || p.Tools.CacheGuest != "/var/cache/paddock/tools" {
 		t.Fatalf("%+v %+v", p, p.Tools)
 	}
@@ -147,7 +147,7 @@ tools.'aqua:org/tool'='2'`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(manifest+"tools.node='22'lock"))); p.Project.Digest != want {
+	if want := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(fmt.Sprintf("%d\n%s%d\n%s%d\n%s", len(manifest), manifest, len("tools.node='22'"), "tools.node='22'", len("lock"), "lock")))); p.Project.Digest != want {
 		t.Fatal(p.Project.Digest)
 	}
 	put(t, filepath.Join(ws, "mise.lock"), "changed")

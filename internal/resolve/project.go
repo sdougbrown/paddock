@@ -60,7 +60,10 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 		target = runtime.GOOS + "-" + runtime.GOARCH
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n%s\n%s", target, data, c.MiseLock)
+	for _, part := range [][]byte{[]byte(target), data, c.MiseLock} {
+		fmt.Fprintf(h, "%d\n", len(part))
+		h.Write(part)
+	}
 	key := fmt.Sprintf("%x", h.Sum(nil)[:8])
 	host := filepath.Join(CacheRoot(r.Home), "tools", target, key)
 	guest := "/var/cache/paddock/tools"

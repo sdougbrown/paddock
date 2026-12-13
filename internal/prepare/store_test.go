@@ -314,6 +314,68 @@ func TestPreparedKeyFacets(t *testing.T) {
 	}
 }
 
+func TestInterruptedPairPublisher(t *testing.T) {
+	key := toolKey("image")
+	if home := os.Getenv("PADDOCK_TEST_PAIR_HOME"); home != "" {
+		s := Store{Home: home}
+		pair := &pairedRefresh{}
+		g, _, err := s.ensure(t.Context(), key, true, "podman", pair, produce("candidate"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pair.lock.Close()
+		if _, err := s.Collect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(g.Host); err != nil {
+			t.Fatal("GC removed a live publisher's candidate", err)
+		}
+		fmt.Println(g.ID)
+		if os.Getenv("PADDOCK_TEST_PAIR_STAGE") == "setup" {
+			dep := DependencyKey(key, "scope", "snapshot", "argv", g.ID)
+			_, _, err = s.ensure(t.Context(), dep, true, "podman", pair, func(_ Generation, l *Lease) ([]string, error) {
+				if err := l.arm("watchdog", "podman"); err != nil {
+					t.Fatal(err)
+				}
+				fmt.Println(l.Runtime())
+				os.Exit(23)
+				return nil, nil
+			})
+			t.Fatal(err)
+		}
+		os.Exit(23)
+	}
+	for _, stage := range []string{"candidate", "setup"} {
+		t.Run(stage, func(t *testing.T) {
+			s := Store{Home: t.TempDir()}
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestInterruptedPairPublisher$")
+			cmd.Env = append(os.Environ(), "PADDOCK_TEST_PAIR_HOME="+s.Home, "PADDOCK_TEST_PAIR_STAGE="+stage)
+			out, err := cmd.CombinedOutput()
+			if err == nil || cmd.ProcessState.ExitCode() != 23 {
+				t.Fatalf("publisher failed before interruption: %v %s", err, out)
+			}
+			ids := strings.Fields(string(out))
+			if stage == "setup" {
+				report, err := s.Collect(t.Context())
+				if err != nil || len(report.Removed) != 0 {
+					t.Fatalf("GC before setup teardown: %v %v", report, err)
+				}
+				l, err := s.OpenLease(ids[1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := (runtimeOwner{l, "watchdog"}).Complete(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report, err := s.Collect(t.Context())
+			if err != nil || len(report.Kept) != 0 || len(report.Removed) != len(ids) {
+				t.Fatalf("orphaned publisher hold: %v %v", report, err)
+			}
+		})
+	}
+}
+
 func TestInterruptedBuildPreserved(t *testing.T) {
 	if home := os.Getenv("PADDOCK_TEST_INTERRUPTED_STORE"); home != "" {
 		s := Store{Home: home}

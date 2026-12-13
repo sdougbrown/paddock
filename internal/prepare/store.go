@@ -35,12 +35,13 @@ type Generation struct {
 }
 
 type generationRecord struct {
-	Kind   Kind
-	Key    string
-	Facets map[string]string
-	Tool   string
-	Status string
-	Bins   []string
+	Kind          Kind
+	Key           string
+	Facets        map[string]string
+	Tool          string
+	PublisherHold string `json:",omitempty"`
+	Status        string
+	Bins          []string
 }
 
 type catalog struct {
@@ -401,14 +402,14 @@ func (s Store) ensure(ctx context.Context, key Key, refresh bool, engine string,
 		if ok {
 			g.Status, g.Bins = "ready", slices.Clone(bins)
 			if pair != nil && key.kind == Tools {
-				g.Status, pair.tool = "candidate", id
+				g.Status, g.PublisherHold, pair.tool = "candidate", usage, id
 			} else {
 				if pair != nil {
 					tool := c.Generations[pair.tool]
 					if tool.Status != "candidate" || pair.tool != g.Tool {
 						return errors.New("prepared tool candidate changed during setup")
 					}
-					tool.Status = "ready"
+					tool.Status, tool.PublisherHold = "ready", ""
 					c.Generations[pair.tool], c.Current[tool.Key] = tool, pair.tool
 				}
 				c.Current[key.sum] = id

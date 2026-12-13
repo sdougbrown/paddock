@@ -52,7 +52,7 @@ func (s Store) retireInterrupted(ctx context.Context, root *os.Root) error {
 	candidates := map[string]string{}
 	if err := inspect(ctx, root, func(c *catalog) error {
 		for id, g := range c.Generations {
-			if g.Status == "building" && c.Leases[id].Absent {
+			if g.Status == "building" && c.Leases[id].Absent || g.Status == "candidate" && g.PublisherHold != "" {
 				candidates[id] = g.Key
 			}
 		}
@@ -73,6 +73,21 @@ func (s Store) retireInterrupted(ctx context.Context, root *os.Root) error {
 		if err == nil {
 			err = s.transact(ctx, root, func(c *catalog) error {
 				g, r := c.Generations[id], c.Leases[id]
+				// The tool lock spans candidate creation through publication.
+				// An unresolved setup still pins the candidate via its Tool
+				// reference, independently of the publisher's temporary hold.
+				if g.Key == key && g.Status == "candidate" && g.PublisherHold != "" {
+					hold := c.Leases[g.PublisherHold]
+					if hold.Phase != pending || hold.Build || hold.Watchdog != "" ||
+						len(hold.Generations) != 1 || hold.Generations[0] != id {
+						return errCatalogUnchanged
+					}
+					hold.Phase = closed
+					c.Leases[g.PublisherHold] = hold
+					g.PublisherHold = ""
+					c.Generations[id] = g
+					return nil
+				}
 				if g.Key != key || g.Status != "building" || !r.Build || r.Phase == closed ||
 					len(r.Generations) != 1 || r.Generations[0] != id || !r.Settled || !r.Absent {
 					return errCatalogUnchanged

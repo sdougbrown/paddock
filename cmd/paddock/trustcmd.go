@@ -14,8 +14,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type trustResult string
-
 func adapterFlag(cmd *clicontract.Command) {
 	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "adapter", Kind: clicontract.String, Usage: "adapter for the requested botfiles bundle (default: shared only)"})
 }
@@ -62,7 +60,7 @@ func manageTrust(ctx context.Context, inv clicontract.Invocation, action string)
 		if err := store.Revoke(ctx, p.TrustKey); err != nil {
 			return nil, err
 		}
-		return trustResult("Revoked project consent for this checkout and profile.\n"), nil
+		return textResult("Revoked project consent for this checkout and profile.\n"), nil
 	}
 	if p.Review == nil {
 		return nil, errors.New("no project manifest in the selected checkout")
@@ -78,13 +76,13 @@ func manageTrust(ctx context.Context, inv clicontract.Invocation, action string)
 		if !p.Review.NeedsConsent() {
 			availability = "No project provisioning requested; no consent required.\n"
 		}
-		return trustResult("Consent stored for " + p.Review.Digest() + " for this checkout and profile.\n" + availability), nil
+		return textResult("Consent stored for " + p.Review.Digest() + " for this checkout and profile.\n" + availability), nil
 	}
 	grant, err := store.Inspect(p.TrustKey)
 	if err != nil {
 		return nil, err
 	}
-	return trustResult(trust.Review(p.Review, grant) + availability), nil
+	return textResult(trust.Review(p.Review, grant) + availability), nil
 }
 
 func freshReview(o resolve.Options, root string) func() (*resolve.Review, error) {

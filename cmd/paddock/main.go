@@ -67,6 +67,7 @@ Operational failures exit 1; usage errors exit 2.`,
 			newRunCmd(),
 			newSetupCmd(),
 			newTrustCmd(),
+			newCacheCmd(),
 			newVersionCmd(),
 		},
 	}
@@ -81,6 +82,8 @@ Operational failures exit 1; usage errors exit 2.`,
 // outcome), usage errors exit 2, operational failures exit 1, and the
 // sandboxed command's own exit code passes through.
 type paddockAdapter struct{}
+
+type textResult string
 
 // ErrorResult returns nothing: dispatch failures write only their stderr
 // diagnostic.
@@ -97,7 +100,7 @@ func (paddockAdapter) Write(w io.Writer, result any) error {
 	case versionResult:
 		fmt.Fprintf(w, "paddock %s\n", r.version)
 		return nil
-	case trustResult:
+	case textResult:
 		_, err := io.WriteString(w, string(r))
 		return err
 	case nil:

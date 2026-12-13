@@ -374,6 +374,30 @@ func TestInterruptedBuildPreserved(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	reopened := Store{Home: s.Home}
+	orphan, err := reopened.OpenLease(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = orphan.ConfirmAbsent(); err == nil {
+		t.Fatal("absence accepted before client settlement after restart")
+	}
+	for _, step := range []func() error{orphan.Settle, orphan.ConfirmAbsent, func() error { return orphan.RecoverBuild(t.Context()) }} {
+		if err = step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = reopened.Collect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{output, stage} {
+		if _, err = os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("recovered allocation remains: %v", err)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(g.Host, "result")); err != nil || string(got) != "retry" {
+		t.Fatalf("pinned retry lost: %q %v", got, err)
+	}
 }
 
 func TestCollectDoesNotFollowLinks(t *testing.T) {

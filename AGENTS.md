@@ -109,13 +109,14 @@ comparison — macOS resolves `/var` to `/private/var`.
   prints; CI runs it on both platforms.
 - `make container-test` runs the engine tests that start real Apple `container` VMs and build
   images; `TestContainerRealInit` boots paddock-init in the base image. CI cannot run them: GitHub's
-  macOS runners have no nested virtualization. A change to `internal/engine/applecontainer`, the run
-  loop, or `internal/guest/pinit` needs a passing `make container-test` on Apple silicon before
-  merge.
+  macOS runners have no nested virtualization. Native Apple testing gates release, not individual
+  PRs. Before tagging a release, run `make container-test` on the integrated candidate on Apple
+  silicon with Apple `container`. Record the tested commit, macOS and runtime versions, and result.
+  A missing or failing run blocks release. Keep macOS CI and Darwin vet/build checks on PRs.
 - `make container-test` also covers the podman engine when run on a Linux host with rootful podman
   (`TestPodmanRealInit`, gated on `PADDOCK_PODMAN_TESTS=1`; set `PADDOCK_PODMAN_SUDO=1` when podman
-  is reached through sudo). The same change classes need a passing run there before merging a
-  podman-side change.
+  is reached through sudo). Changes to `internal/engine/podman`, the shared run loop, or
+  `internal/guest/pinit` need a passing Linux run before merge.
 - The bwrap engine's real test runs on any Linux host with bubblewrap:
   `PADDOCK_BWRAP_TESTS=1 go test ./internal/engine/bwrap -run TestBwrapReal`. A change to the bwrap
   engine or the agent-state staging (`runstage`, `paddock-init` home layout) needs a passing run

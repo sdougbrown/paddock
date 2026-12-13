@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 const (
 	leaseStart     = 's'
+	leaseResize    = 'w'
 	leaseStarted   = 'a'
 	leaseReaped    = 'r'
 	leaseFailed    = 'f'
@@ -39,6 +41,14 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 	result := LeasedResult{Code: 1, Unclaimed: true}
 	if err := ctx.Err(); err != nil {
 		return result, err
+	}
+	var resize chan os.Signal
+	if leasedTTY(cmd) {
+		// Subscribe before the handoff: a resize before start must still
+		// reach the new attached client, not the detached watchdog itself.
+		resize = make(chan os.Signal, 1)
+		signal.Notify(resize, syscall.SIGWINCH)
+		defer signal.Stop(resize)
 	}
 	w, report, err := spawnWatchdog(cmd)
 	if err != nil {
@@ -69,6 +79,15 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 	if err != nil || ctx.Err() != nil {
 		w.w.Close()
 	}
+	if resize != nil {
+		done, joined := make(chan struct{}), make(chan struct{})
+		go forwardLeaseResize(w.w, resize, done, joined)
+		defer func() {
+			close(done)
+			w.w.Close()
+			<-joined
+		}()
+	}
 	_, readErr := io.ReadFull(report, frame[:1])
 	started := readErr == nil && frame[0] == leaseStarted
 	if started {
@@ -90,6 +109,25 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 	}
 	result.Code = int(frame[1])
 	return result, nil
+}
+
+func leasedTTY(cmd *exec.Cmd) bool {
+	stdin, ok := cmd.Stdin.(*os.File)
+	return ok && IsTTY(stdin)
+}
+
+func forwardLeaseResize(control *os.File, signals <-chan os.Signal, done <-chan struct{}, joined chan<- struct{}) {
+	defer close(joined)
+	for {
+		select {
+		case <-done:
+			return
+		case <-signals:
+			if _, err := control.Write([]byte{leaseResize}); err != nil {
+				return
+			}
+		}
+	}
 }
 
 func onCancel(ctx context.Context, f func()) func() {
@@ -218,7 +256,25 @@ func reapLeaseClient(control *os.File, client *exec.Cmd, cancel bool, stop func(
 	joined := make(chan struct{})
 	go func() {
 		defer close(orphan)
-		_, _ = io.Copy(io.Discard, control)
+		if !leasedTTY(client) {
+			_, _ = io.Copy(io.Discard, control)
+			return
+		}
+		var buf [64]byte
+		for {
+			n, err := control.Read(buf[:])
+			for _, frame := range buf[:n] {
+				if frame == leaseResize {
+					// Podman samples the terminal on attach and on SIGWINCH.
+					// Only this exact start/attach client gets the signal.
+					_ = client.Process.Signal(syscall.SIGWINCH)
+					break
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
 	}()
 	go func() {
 		defer close(joined)

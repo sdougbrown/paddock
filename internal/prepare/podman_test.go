@@ -202,6 +202,9 @@ exit 37`, "prepared-worker", first.Tools.Bins[0], first.Dependencies.Guest, reso
 			if body, err := os.ReadFile(filepath.Join(resolve.TranscriptDir(home, r.Workdir), "worker-proof")); err != nil || string(body) != "transcript" {
 				t.Fatalf("worker transcript: %q %v", body, err)
 			}
+			if name == "mise.toml" {
+				t.Run("interactive_resize", func(t *testing.T) { testPreparedWorkerResize(t, b, e, r) })
+			}
 		})
 	}
 }

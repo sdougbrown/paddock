@@ -97,22 +97,14 @@ func (e *Engine) bin() string {
 	return "podman"
 }
 
-// invocation is the base command that runs podman: the binary alone, or
-// `sudo` followed by it when Sudo is set.
+// invocation selects a controlled local client or the operator's legacy sudo path.
 func (e *Engine) invocation() []string {
-	a := []string{e.bin()}
 	if e.Sudo {
-		a = []string{"sudo", e.bin()}
+		return []string{"sudo", e.bin()}
 	}
-	if !e.Sudo {
-		a = append(a, "--remote=false")
-	}
-	if e.preparation {
-		// Override both sources: the override file is loaded even when the
-		// main config is set. Use the same configuration for runtime teardown.
-		a = append([]string{"/usr/bin/env", "CONTAINERS_CONF=/dev/null", "CONTAINERS_CONF_OVERRIDE=/dev/null"}, a...)
-	}
-	return a
+	// Both files can add volumes outside the plan. Use the same configuration
+	// for image selection, launch and teardown.
+	return []string{"/usr/bin/env", "CONTAINERS_CONF=/dev/null", "CONTAINERS_CONF_OVERRIDE=/dev/null", e.bin(), "--remote=false"}
 }
 
 func (e *Engine) debugf(format string, a ...any) {

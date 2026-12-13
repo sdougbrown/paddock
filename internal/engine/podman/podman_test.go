@@ -40,7 +40,7 @@ func fakePodman(t *testing.T, tags ...string) (bin string, calls func() [][]stri
 	if err := os.WriteFile(lsFile, blob, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = --remote=false ] && shift\n[ \"$1\" = __warm ] && exit 0\nmkdir -p \"$d/calls\"\nprintf '%s\\037' \"$@\" > \"$d/calls/$$.log\"\n" +
+	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = --remote=false ] && shift\n[ \"$1\" = --default-mounts-file=/dev/null ] && shift\n[ \"$1\" = __warm ] && exit 0\nmkdir -p \"$d/calls\"\nprintf '%s\\037' \"$@\" > \"$d/calls/$$.log\"\n" +
 		"[ -e " + dir + "/fail-$1 ] && exit 1\n" +
 		"[ -e " + dir + "/slow-$1 ] && exec sleep 30\n" +
 		"[ -e " + dir + "/slow-once-$1 ] && rm " + dir + "/slow-once-$1 && exec sleep 30\n" +

@@ -75,6 +75,12 @@ func TestPreparedMaskNative(t *testing.T) {
 					e = &bwrap.Engine{Home: home, Stdin: in, Stdout: out}
 				}
 				cmd := `test "$(cat /tmp/operator-home/sibling)" = sibling; test ! -e "$2/before"; echo ready; read -r event; test "$event" = go; test ! -e "$2/after"`
+				if name == "podman" && os.Getenv("PADDOCK_PODMAN_SUDO") != "1" {
+					conf := filepath.Join(t.TempDir(), "override.conf")
+					put(t, conf, fmt.Sprintf("[containers]\nvolumes=[%q]\n", home+":/ambient:ro"), 0600)
+					t.Setenv("CONTAINERS_CONF_OVERRIDE", conf)
+					cmd += `; test ! -e "$3/after"; ! grep -q ' /run/secrets ' /proc/self/mountinfo`
+				}
 				if name == "bwrap" {
 					cmd += `; test ! -e "$1/after"`
 				}
@@ -82,7 +88,7 @@ func TestPreparedMaskNative(t *testing.T) {
 				if err = os.Symlink(home, alias); err != nil {
 					t.Fatal(err)
 				}
-				p := &plan.Plan{Engine: name, Workdir: "/", Network: plan.Network{Policy: "none"}, Mounts: []plan.Mount{{Host: alias, Guest: "/tmp/operator-home", ReadOnly: true}}, Argv: []string{"/bin/sh", "-ec", cmd, "mask-test", root, resolve.PreparedRoot("/tmp/operator-home")}}
+				p := &plan.Plan{Engine: name, Workdir: "/", Network: plan.Network{Policy: "none"}, Mounts: []plan.Mount{{Host: alias, Guest: "/tmp/operator-home", ReadOnly: true}}, Argv: []string{"/bin/sh", "-ec", cmd, "mask-test", root, resolve.PreparedRoot("/tmp/operator-home"), resolve.PreparedRoot("/ambient")}}
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				done := make(chan error, 1)

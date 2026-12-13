@@ -29,8 +29,11 @@ type runSpec struct {
 // signal delivery single-sourced in forwardSignals.
 func (e *Engine) runArgv(s runSpec) []string {
 	a := e.invocation()
+	if !e.Sudo {
+		a = append(a, "--default-mounts-file=/dev/null")
+	}
 	if s.Preparation {
-		a = append(a, "--default-mounts-file=/dev/null", "--hooks-dir="+s.HooksDir)
+		a = append(a, "--hooks-dir="+s.HooksDir)
 	}
 	a = append(a, "run", "--rm")
 	if !s.Preparation {

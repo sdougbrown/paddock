@@ -1,7 +1,9 @@
 # paddock
 
 Run one command in an Apple `container` VM, rootless Podman container or bubblewrap namespace.
-Existing rootful Podman use remains available with explicit `PADDOCK_PODMAN_SUDO=1`.
+Direct Podman runs ignore `containers.conf` and `mounts.conf` defaults. Declare mounts in the
+Paddock profile. Explicit `PADDOCK_PODMAN_SUDO=1` selects the [legacy rootful path](SECURITY.md),
+which trusts system Podman settings and does not support project preparation.
 
 **Claude Code is opt-in.** If you relied on the bundled CLI or host transcript sharing, add `[claude]` to your profile. An empty table is enough. Specs with `claude.managed_settings` enable the CLI without granting host transcript access. See [Claude Code state](docs/config.md#claude-code-state) and the [portable configuration starter](examples/botfiles/README.md).
 

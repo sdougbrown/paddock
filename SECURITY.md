@@ -36,18 +36,23 @@ its snapshot, read-only tools and a fresh output; the run's workspace, credentia
 policy are not carried over. Published outputs are mounted read-only at their install paths.
 Uncertain teardown retains the generation and staging rather than making them collectible.
 This is not support for online installation, arbitrary mise backends, or Apple/Bubblewrap prep.
-Podman preparation replaces both process configuration sources with empty files and disables
-automatic host mounts, OCI hooks and health checks. It refuses sudo and does not fall back if
-local Podman cannot enforce those controls.
+Direct Podman runs ignore `containers.conf`, `CONTAINERS_CONF_OVERRIDE` and `mounts.conf`
+so these files cannot add host mounts outside the plan. Preparation also disables OCI hooks
+and health checks. It refuses sudo and does not fall back if local Podman cannot enforce
+those controls.
 
-Ordinary launches refuse direct or writable binds of the prepared store. An allowed read-only
+Explicit legacy `PADDOCK_PODMAN_SUDO=1` runs trust the system Podman configuration.
+Paddock cannot check or mask volumes added by that configuration. Operators using this mode
+must exclude mounts exposing trust records, prepared storage, credentials or their ancestors.
+
+Ordinary launches refuse direct or writable plan binds of the prepared store. An allowed read-only
 parent bind masks only the store subdirectory in the guest, not its siblings. Bubblewrap applies
 the mask to its implicit root bind too. When a mask is needed, launch may create an empty private
 store mountpoint; inspection does not create it. This does not revoke mounts already granted to
 older running sandboxes or upgrade Bubblewrap's same-user threat model.
 
 Grants are scoped to the canonical worktree root, its per-worktree Git directory, and the operator
-profile. All launches, including those without a manifest, refuse writable binds that overlap
+profile. All launches, including those without a manifest, refuse writable plan binds that overlap
 the reserved trust directory or can redirect its path. The guard checks workspace, cache, and
 transcript paths even before trust state exists. It does not revoke mounts held by workers that
 were already running, or defend against an operator concurrently reconfiguring host mount paths.

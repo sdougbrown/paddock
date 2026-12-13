@@ -100,7 +100,7 @@ func TestRunPropagatesExitCodeAndArgv(t *testing.T) {
 func TestRunKilledBySignalPropagatesAndStops(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
-	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = --remote=false ] && shift\n[ \"$1\" = __warm ] && exit 0\n" +
+	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = --remote=false ] && shift\n[ \"$1\" = --default-mounts-file=/dev/null ] && shift\n[ \"$1\" = __warm ] && exit 0\n" +
 		"case \"$1\" in\n run) printf '%s\\037' \"$@\" >> " + log + "; echo >> " + log + "; kill -TERM $$ ;;\n" +
 		" stop) echo stopped >> \"${0%/*}/stops\" ;;\nesac\n"
 	bin := filepath.Join(dir, "podman")

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -125,6 +126,9 @@ func put(t *testing.T, path, data string, mode os.FileMode) {
 
 func fixtureReview(t *testing.T, configDir, workspace, home, name, mise, setup, profileNetwork, image string) *resolve.Resolution {
 	t.Helper()
+	if runtime.GOARCH != "amd64" {
+		t.Skip("the locked preparation fixture requires the linux/amd64 target")
+	}
 	for _, d := range []string{workspace, filepath.Join(configDir, "profiles"), filepath.Join(configDir, "projects"), filepath.Join(configDir, "prep-sources")} {
 		if err := os.MkdirAll(d, 0700); err != nil {
 			t.Fatal(err)

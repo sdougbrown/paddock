@@ -28,7 +28,7 @@ func eventually(t *testing.T, d time.Duration, what string, f func() bool) {
 func startFakeLifecycle(t *testing.T) (bin string, dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	script := "#!/bin/sh\nd=\"${0%/*}\"\ncase \"$1\" in\n" +
+	script := "#!/bin/sh\nd=\"${0%/*}\"\n[ \"$1\" = --remote=false ] && shift\ncase \"$1\" in\n" +
 		" inspect) [ -e \"$d/running\" ] && echo true || echo false ;;\n" +
 		" kill) echo \"$3\" >> \"$d/kills\" ;;\n" +
 		" stop) printf '%s\\n' \"$*\" >> \"$d/stops\" ;;\n" +

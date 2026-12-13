@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sdougbrown/paddock/internal/engine"
@@ -18,7 +19,7 @@ import (
 // TestPodmanRealInit runs plans through the real base image with the real
 // paddock-init as the entrypoint: the network commit, the privilege drop,
 // and the exec of the agent or of the verify role. It builds paddock-init
-// for linux and needs the base image and a rootful podman, so it also needs
+// for linux and needs the base image and Podman, so it also needs
 // PADDOCK_BUILD_TESTS=1; set PADDOCK_PODMAN_TESTS=1 and, when podman is
 // reached through sudo, PADDOCK_PODMAN_SUDO=1.
 func TestPodmanRealInit(t *testing.T) {
@@ -44,11 +45,13 @@ func TestPodmanRealInit(t *testing.T) {
 		}
 		var out bytes.Buffer
 		e := &Engine{
-			Home:    home,
-			Stdout:  &out,
-			Stderr:  &out,
-			Sudo:    os.Getenv("PADDOCK_PODMAN_SUDO") == "1",
-			Getenv:  func(k string) string { return map[string]string{"PADDOCK_INIT": initBin}[k] },
+			Home:   home,
+			Stdout: &out,
+			Stderr: &out,
+			Sudo:   os.Getenv("PADDOCK_PODMAN_SUDO") == "1",
+			Getenv: func(k string) string {
+				return map[string]string{"PADDOCK_INIT": initBin, "TEST_ROOTLESS_SECRET": "offline-fixture"}[k]
+			},
 			selfExe: os.Args[0],
 		}
 		p := &plan.Plan{
@@ -59,6 +62,9 @@ func TestPodmanRealInit(t *testing.T) {
 			Network:   plan.Network{Policy: policy, Hosts: hosts},
 			Claude:    plan.ClaudePlan{Enabled: claude, PersistTranscripts: claude},
 			Argv:      argv,
+		}
+		if !verify && !claude && policy == "none" {
+			p.Env = []plan.EnvVar{{Name: "TEST_ROOTLESS_SECRET", Ref: "TEST_ROOTLESS_SECRET", Source: plan.SourceEnv}}
 		}
 		code, err := e.Run(context.Background(), p, engine.Options{Verify: verify})
 		if err != nil {
@@ -88,6 +94,7 @@ func TestPodmanRealInit(t *testing.T) {
 	t.Run("agent runs dropped in the workdir", func(t *testing.T) {
 		code, out, ws, home := run(t, "none", nil, false, false, "sh", "-c",
 			`if command -v claude || test -e "$HOME/.claude" || test -e "$HOME/.claude.json"; then exit 9; fi
+			test "$TEST_ROOTLESS_SECRET" = offline-fixture && test ! -e /run/paddock-secrets/secrets.env || exit 10
 			echo $HOME; id -u; id -G; pwd; grep -E '^(CapEff|CapBnd|NoNewPrivs):' /proc/self/status; touch ran; exit 7`)
 		if code != 7 {
 			t.Fatalf("exit %d, want 7; output:\n%s", code, out)
@@ -103,8 +110,12 @@ func TestPodmanRealInit(t *testing.T) {
 				t.Errorf("output lacks %q:\n%s", want, out)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(ws, "ran")); err != nil {
-			t.Errorf("agent did not run in the workspace: %v", err)
+		info, err := os.Stat(filepath.Join(ws, "ran"))
+		if err != nil {
+			t.Fatalf("agent did not run in the workspace: %v", err)
+		}
+		if int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
+			t.Error("agent output is not owned by the invoking user")
 		}
 	})
 

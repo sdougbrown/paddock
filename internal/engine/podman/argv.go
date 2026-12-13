@@ -42,6 +42,12 @@ func (e *Engine) runArgv(s runSpec) []string {
 	a = append(a, "--init", "--name", s.Name,
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"--security-opt", "label=disable", "--sig-proxy=false")
+	if !e.Sudo && !s.Preparation {
+		a = append(a, "--userns=keep-id", "--user=0:0", "--passwd=false")
+		if s.NetworkNone {
+			a = append(a, "--network=none")
+		}
+	}
 	if s.Preparation {
 		a = append(a, "--pull=never", "--http-proxy=false", "--image-volume=ignore", "--log-driver=none",
 			"--env-host=false", "--no-healthcheck", "--systemd=false", "--sdnotify=ignore",

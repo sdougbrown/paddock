@@ -108,7 +108,8 @@ automation and approve a reviewed digest explicitly if unattended authorization 
    install command again (risk 7), so an install that checks cached packages against the lockfile
    repairs the tree on the next setup. Clearing `~/.cache/paddock/<spec>` also recovers.
 10. **The podman engine shares the host kernel and disables SELinux labels.** A podman container is
-   not a VM: the agent shares the host kernel, and rootful containers run as real uid 0. The engine
+   not a VM: the agent shares the host kernel. Direct Podman starts init as namespace root and maps
+   the invoking uid/gid for the agent's bind mounts. Explicit legacy rootful runs start init as real uid 0. The engine
    also runs with `--security-opt label=disable`, the pattern that rootless stacks on SELinux-enforcing
    hosts (Fedora) need for bind mounts, which turns off the MCS separation between the container's
    processes and the host's files. The egress policy, privilege drop, and mount rules are unchanged,

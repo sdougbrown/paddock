@@ -1,4 +1,4 @@
-// Package podman runs plans in rootful podman containers.
+// Package podman runs plans in Podman containers.
 package podman
 
 import (
@@ -14,11 +14,9 @@ import (
 
 // Engine runs plans with the `podman` CLI. The zero value is usable.
 //
-// Podman must be rootful: paddock-init needs CAP_NET_ADMIN in the guest to
-// commit the egress ruleset, and a rootless container never grants it. Set
-// Sudo, or PADDOCK_PODMAN_SUDO=1, when the invoking user reaches rootful
-// podman through sudo; every podman argv, the watchdog included, then runs
-// through `sudo`.
+// Direct runs use rootless Podman, with the invoking user mapped into the
+// container for bind mounts and paddock-init starting as namespace root.
+// Sudo (PADDOCK_PODMAN_SUDO=1) explicitly selects the legacy rootful path.
 //
 // Cleanup after a crash of the paddock process (SIGKILL, power loss of the
 // parent) is done by a watchdog that Run starts by re-executing the running
@@ -106,7 +104,7 @@ func (e *Engine) invocation() []string {
 	if e.Sudo {
 		a = []string{"sudo", e.bin()}
 	}
-	if e.local {
+	if !e.Sudo || e.local {
 		a = append(a, "--remote=false")
 	}
 	return a

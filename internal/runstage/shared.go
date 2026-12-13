@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,10 +49,7 @@ func containerRunShared(ctx context.Context, p *plan.Plan, verify bool, ops Cont
 	tdir := RunTranscriptDir(ops.Home, p)
 	alive := func(m instance.Meta) bool { return m.Container != "" && ops.IsRunning(m.Container) }
 	runtimeOps := instance.RuntimeOps{IsAlive: alive, Stop: func(m instance.Meta) error {
-		if alive(m) {
-			return ops.StopContainer(m.Container, OrphanStopGrace)
-		}
-		return nil
+		return StopIfRunning(m.Container, ops.IsRunning, ops.StopContainer)
 	}, Start: func(dir string, m *instance.Meta) error {
 		name, err := NewRunName()
 		if err != nil {
@@ -76,6 +74,7 @@ func containerRunShared(ctx context.Context, p *plan.Plan, verify bool, ops Cont
 			return err
 		}
 		argv := ops.Argv(ContainerArgv{Name: name, Detach: true, NetworkNone: p.Network.Policy == initcfg.PolicyNone, CPUs: p.Limits.CPUs, Memory: p.Limits.Memory, Mounts: mounts, Workdir: p.Workdir, Entrypoint: entry, Image: image, Args: []string{initcfg.HoldRole}})
+		debugf(ops, "%s", strings.Join(argv, " "))
 		if out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput(); err != nil {
 			ops.StopContainer(name, OrphanStopGrace)
 			return fmt.Errorf("start holder: %w: %s", err, out)
@@ -110,22 +109,36 @@ func containerRunShared(ctx context.Context, p *plan.Plan, verify bool, ops Cont
 	return runWorker(ctx, ops, lease, pass, sigs)
 }
 
+const holderDownRetries = 3
+
+func debugf(ops ContainerOps, format string, args ...any) {
+	if ops.Debugf != nil {
+		ops.Debugf(format, args...)
+	}
+}
+
 func waitHolder(ctx context.Context, workers, name string, ops ContainerOps) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	down := 0
 	for {
-		if !ops.IsRunning(name) {
-			return errors.New("holder exited before readiness")
-		}
 		if _, err := os.Stat(filepath.Join(workers, initcfg.WorkersReadyName)); err == nil {
 			return nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		if ops.IsRunning(name) {
+			down = 0
+		} else {
+			down++
+			if down >= holderDownRetries {
+				return errors.New("holder exited before readiness")
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("waiting for holder readiness: %w", ctx.Err())
-		case <-time.After(25 * time.Millisecond):
+		case <-time.After(PendingRetry):
 		}
 	}
 }
@@ -175,6 +188,7 @@ func runWorker(ctx context.Context, ops ContainerOps, l *instance.Lease, pass []
 		return 1, err
 	}
 	argv := ops.ExecArgv(l.Meta.Container, IsTTY(ops.Stdin), pass, []string{initcfg.InitPath, initcfg.ExecRole, l.WorkerID})
+	debugf(ops, "%s", strings.Join(argv, " "))
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = ops.Stdin, ops.Stdout, ops.Stderr
 	if err := cmd.Start(); err != nil {
@@ -186,15 +200,35 @@ func runWorker(ctx context.Context, ops ContainerOps, l *instance.Lease, pass []
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		a := ops.ExecArgv(l.Meta.Container, false, nil, []string{initcfg.InitPath, initcfg.SignalRole, l.WorkerID, sig})
+		debugf(ops, "%s", strings.Join(a, " "))
 		return exec.CommandContext(ctx, a[0], a[1:]...).Run() == nil
 	}
-	sup := NewSupervisor(SupervisorConfig{CancelGrace: ops.CancelGrace, SignalQueued: ops.SignalQueued, Send: func(_ string, sig os.Signal) bool {
-		if _, err := os.Stat(filepath.Join(l.WorkerDir, "pid")); err != nil {
-			return false
-		}
-		name, ok := SignalName(sig)
-		return ok && send(name)
-	}, Stop: func(string, int) error { send("KILL"); cmd.Process.Kill(); return nil }})
+	sup := NewSupervisor(SupervisorConfig{
+		CancelGrace:  ops.CancelGrace,
+		StopGrace:    ops.StopGrace,
+		Debugf:       ops.Debugf,
+		SignalQueued: ops.SignalQueued,
+		Send: func(_ string, sig os.Signal) bool {
+			if _, err := os.Stat(filepath.Join(l.WorkerDir, "pid")); err != nil {
+				return false
+			}
+			name, ok := SignalName(sig)
+			return ok && send(name)
+		},
+		Stop: func(_ string, grace int) error {
+			send("TERM")
+			if grace > 0 {
+				select {
+				case <-done:
+					return nil
+				case <-time.After(time.Duration(grace) * time.Second):
+				}
+			}
+			send("KILL")
+			cmd.Process.Kill()
+			return nil
+		},
+	})
 	go func() { defer close(joined); sup.ForwardSignals(ctx, l.WorkerID, sigs, done) }()
 	err := cmd.Wait()
 	close(done)

@@ -83,10 +83,7 @@ func (e *Engine) StopContainer(name string) error {
 	if err := e.defaults(); err != nil {
 		return err
 	}
-	if !e.isRunning(name) {
-		return nil
-	}
-	return e.stopContainer(name, runstage.OrphanStopGrace)
+	return runstage.StopIfRunning(name, e.isRunning, e.stopContainer)
 }
 
 // stopContainer asks the container to stop, killing it after secs seconds.

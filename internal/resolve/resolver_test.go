@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -271,14 +272,22 @@ func TestSetupPhasePlan(t *testing.T) {
 }
 
 func TestSchemaAgainstResolver(t *testing.T) {
-	compiler := jsonschema.NewCompiler()
-	schemas := make(map[string]*jsonschema.Schema)
+	stress := jsonschema.NewCompiler()
+	// Stress line anchors so $ can match before a final LF. This is not a Python emulation.
+	stress.UseRegexpEngine(func(pattern string) (jsonschema.Regexp, error) {
+		return regexp.Compile("(?m)" + pattern)
+	})
+	consumers := map[string]*jsonschema.Compiler{"default": jsonschema.NewCompiler(), "line anchors": stress}
+	schemas := make(map[string]map[string]*jsonschema.Schema)
 	for _, name := range []string{"profile", "spec", "project-v1"} {
-		schema, err := compiler.Compile(filepath.Join("..", "..", "schemas", name+".json"))
-		if err != nil {
-			t.Fatal(err)
+		schemas[name] = make(map[string]*jsonschema.Schema)
+		for consumer, compiler := range consumers {
+			schema, err := compiler.Compile(filepath.Join("..", "..", "schemas", name+".json"))
+			if err != nil {
+				t.Fatalf("compile %s (%s): %v", name, consumer, err)
+			}
+			schemas[name][consumer] = schema
 		}
-		schemas[name] = schema
 	}
 	check := func(t *testing.T, schema, body string, wantReject bool) {
 		t.Helper()
@@ -286,8 +295,10 @@ func TestSchemaAgainstResolver(t *testing.T) {
 		if err := toml.Unmarshal([]byte(body), &data); err != nil {
 			t.Fatalf("fixture is not TOML: %v", err)
 		}
-		if err := schemas[schema].Validate(data); (err != nil) != wantReject {
-			t.Errorf("editor %s (want refusal: %t): %v\n%s", schema, wantReject, err, body)
+		for consumer, validator := range schemas[schema] {
+			if err := validator.Validate(data); (err != nil) != wantReject {
+				t.Errorf("editor %s (%s; want refusal: %t): %v\n%s", schema, consumer, wantReject, err, body)
+			}
 		}
 	}
 	resolve := func(t *testing.T, r *Resolver, opts Options, reason string) *Resolution {

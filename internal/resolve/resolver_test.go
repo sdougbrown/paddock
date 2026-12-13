@@ -1067,3 +1067,39 @@ func TestWorkspaceMountRules(t *testing.T) {
 		t.Errorf("workspace.readonly subpath with ':': err = %v", err)
 	}
 }
+
+func TestWritableWorkspaceRejectsOperatorPaths(t *testing.T) {
+	r, _ := testResolver(t, "", errors.New("no remote"))
+	useProfile(t, r, "[workspace]\nmode = \"rw\"\n")
+	repo := filepath.Join(r.Home, "code", "app")
+	stateDir := StateRoot(r.Home)
+	cacheDir := CacheRoot(r.Home)
+	for _, d := range []string{repo, stateDir, cacheDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := r.Resolve(Options{Profile: "p", Spec: "afresh", Workspace: repo}); err != nil {
+		t.Fatalf("ordinary repo under home rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name, dir string
+	}{
+		{"home directory", r.Home},
+		{"state root", stateDir},
+		{"cache root", cacheDir},
+		{"config root", r.Root.Dir},
+	} {
+		t.Run("rw "+tc.name, func(t *testing.T) {
+			if _, err := r.Resolve(Options{Profile: "p", Spec: "afresh", Workspace: tc.dir}); err == nil || !strings.Contains(err.Error(), "overlaps") {
+				t.Errorf("rw workspace %s: err = %v, want overlap error", tc.dir, err)
+			}
+		})
+	}
+
+	useProfile(t, r, "[workspace]\nmode = \"ro\"\n")
+	if _, err := r.Resolve(Options{Profile: "p", Spec: "afresh", Workspace: r.Home}); err != nil {
+		t.Errorf("ro workspace at home rejected: %v", err)
+	}
+}

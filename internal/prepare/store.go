@@ -1,0 +1,463 @@
+package prepare
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/sdougbrown/paddock/internal/resolve"
+	"golang.org/x/sys/unix"
+)
+
+var ErrMiss = errors.New("prepared generation not found")
+
+type Store struct{ Home string }
+
+type Generation struct {
+	ID, Host, Guest string
+	Bins            []string
+}
+
+type generationRecord struct {
+	Kind   Kind
+	Key    string
+	Facets map[string]string
+	Tool   string
+	Status string
+	Bins   []string
+}
+
+type catalog struct {
+	Version     int
+	Current     map[string]string
+	Generations map[string]generationRecord
+	Leases      map[string]leaseRecord
+}
+
+func (s Store) path() string                    { return filepath.Join(resolve.CacheRoot(s.Home), "prepared") }
+func (g generationRecord) dir(id string) string { return filepath.Join(string(g.Kind), id) }
+func (s Store) generation(id string, g generationRecord) Generation {
+	return Generation{id, filepath.Join(s.path(), g.dir(id), "output"), preparedRoot + id, slices.Clone(g.Bins)}
+}
+
+func (s Store) open() (*os.Root, error) {
+	if !filepath.IsAbs(s.Home) {
+		return nil, errors.New("prepared store requires an absolute home")
+	}
+	cache := resolve.CacheRoot(s.Home)
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return nil, err
+	}
+	parent, err := os.OpenRoot(cache)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	if err = privateDir(parent, "prepared"); err != nil {
+		return nil, err
+	}
+	root, err := parent.OpenRoot("prepared")
+	if err != nil {
+		return nil, err
+	}
+	for _, dir := range []string{"locks", "staging", string(Tools), string(Dependencies)} {
+		if err = privateDir(root, dir); err != nil {
+			root.Close()
+			return nil, err
+		}
+	}
+	if err = errors.Join(syncDir(root, "."), syncDir(parent, ".")); err != nil {
+		root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+func privateDir(root *os.Root, name string) error {
+	if err := root.Mkdir(name, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	info, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode() != fs.ModeDir|0700 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return errors.New("prepared store requires private operator-owned directories")
+	}
+	return nil
+}
+
+func lock(ctx context.Context, root *os.Root, name string) (*os.File, error) {
+	f, err := privateFile(root, filepath.Join("locks", name), os.O_RDWR|os.O_CREATE)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	f.Close()
+	return nil, err
+}
+
+func privateFile(root *os.Root, name string, flags int) (*os.File, error) {
+	f, err := root.OpenFile(name, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, err
+	}
+	var st unix.Stat_t
+	if err = unix.Fstat(int(f.Fd()), &st); err != nil || st.Mode&0177777 != unix.S_IFREG|0600 || st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 {
+		f.Close()
+		return nil, errors.New("prepared store requires singly linked private operator records")
+	}
+	return f, nil
+}
+
+func syncDir(root *os.Root, dir string) error {
+	f, err := root.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
+func randomID() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+
+func readCatalog(root *os.Root) (*catalog, error) {
+	f, err := privateFile(root, "catalog.json", os.O_RDONLY)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &catalog{layoutVersion, map[string]string{}, map[string]generationRecord{}, map[string]leaseRecord{}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var c catalog
+	decoder := json.NewDecoder(f)
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&c); err != nil || decoder.Decode(new(any)) != io.EOF || !c.valid() {
+		return nil, errors.New("invalid prepared store catalog; no changes made")
+	}
+	return &c, nil
+}
+
+func (c *catalog) valid() bool {
+	if c.Version != layoutVersion || c.Current == nil || c.Generations == nil || c.Leases == nil {
+		return false
+	}
+	for id, g := range c.Generations {
+		if !hexName(id, 32) || (g.Kind != Tools && g.Kind != Dependencies) || !hexName(g.Key, 64) {
+			return false
+		}
+		switch g.Status {
+		case "building", "ready", "failed", "deleting":
+		default:
+			return false
+		}
+		if g.Tool != "" && (g.Kind != Dependencies || c.Generations[g.Tool].Kind != Tools) {
+			return false
+		}
+	}
+	for key, id := range c.Current {
+		if g := c.Generations[id]; g.Status != "ready" || g.Key != key {
+			return false
+		}
+	}
+	for id, l := range c.Leases {
+		if !hexName(id, 32) || !l.valid() {
+			return false
+		}
+		for _, gen := range l.Generations {
+			if g := c.Generations[gen]; l.Phase != closed && (g.Status == "" || g.Status == "deleting") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// transact is the sole writer of references and current pointers. Destructive
+// work first commits a tombstone; physical removal never holds this lock.
+func transact(ctx context.Context, root *os.Root, fn func(*catalog) error) error {
+	f, err := lock(ctx, root, "metadata")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	c, err := readCatalog(root)
+	if err != nil {
+		return err
+	}
+	if err = fn(c); err != nil {
+		return err
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	name := ".catalog-" + randomID()
+	tmp, err := privateFile(root, name, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(name)
+	_, err = tmp.Write(b)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	err = errors.Join(err, tmp.Close())
+	if err != nil {
+		return err
+	}
+	if err = root.Rename(name, "catalog.json"); err != nil {
+		return err
+	}
+	return syncDir(root, ".")
+}
+
+// Acquire checks all keys and pins their exact generations in one transaction.
+func (s Store) Acquire(engine string, keys ...Key) ([]Generation, *Lease, error) {
+	root, err := s.open()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	return s.acquire(context.Background(), root, engine, keys)
+}
+
+func (s Store) acquire(ctx context.Context, root *os.Root, engine string, keys []Key) ([]Generation, *Lease, error) {
+	if engine == "" || len(keys) == 0 {
+		return nil, nil, errors.New("acquisition requires engine and generations")
+	}
+	id := randomID()
+	var gens []Generation
+	err := transact(ctx, root, func(c *catalog) error {
+		l := leaseRecord{Phase: pending, Engine: engine}
+		for _, key := range keys {
+			gen := c.Current[key.sum]
+			if gen == "" {
+				return ErrMiss
+			}
+			g := c.Generations[gen]
+			info, err := root.Lstat(filepath.Join(g.dir(gen), "output"))
+			if err != nil || !info.IsDir() {
+				return errors.New("prepared generation output missing or unsafe")
+			}
+			l.Generations = append(l.Generations, gen)
+			gens = append(gens, s.generation(gen, g))
+		}
+		c.Leases[id] = l
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return gens, &Lease{s, id}, nil
+}
+
+// Ensure serializes same-key builds. It hands back a separate pending usage
+// lease atomically with publication, so GC cannot win in the handoff gap.
+func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string, build func(Generation, *Lease) ([]string, error)) (Generation, *Lease, error) {
+	if !hexName(key.sum, 64) || engine == "" || build == nil {
+		return Generation{}, nil, errors.New("invalid prepared build request")
+	}
+	root, err := s.open()
+	if err != nil {
+		return Generation{}, nil, err
+	}
+	defer root.Close()
+	f, err := lock(ctx, root, key.sum)
+	if err != nil {
+		return Generation{}, nil, err
+	}
+	defer f.Close()
+	if !refresh {
+		gs, l, err := s.acquire(ctx, root, engine, []Key{key})
+		if err == nil {
+			return gs[0], l, nil
+		}
+		if !errors.Is(err, ErrMiss) {
+			return Generation{}, nil, err
+		}
+	}
+	id, usage := randomID(), randomID()
+	g := generationRecord{Kind: key.kind, Key: key.sum, Facets: key.facets, Tool: key.tool, Status: "building"}
+	l := &Lease{s, id}
+	err = transact(ctx, root, func(c *catalog) error {
+		if g.Tool != "" {
+			if tool := c.Generations[g.Tool]; tool.Kind != Tools || tool.Status != "ready" {
+				return ErrMiss
+			}
+		}
+		c.Generations[id] = g
+		c.Leases[id] = leaseRecord{Phase: pending, Engine: engine, Generations: []string{id}, Build: true}
+		return nil
+	})
+	if err != nil {
+		return Generation{}, nil, err
+	}
+	gen := s.generation(id, g)
+	bins, buildErr := func() ([]string, error) {
+		dir := g.dir(id)
+		if err := root.Mkdir(dir, 0700); err != nil {
+			return nil, err
+		}
+		if err := root.Mkdir(filepath.Join(dir, "output"), 0700); err != nil {
+			return nil, err
+		}
+		if err := errors.Join(syncDir(root, dir), syncDir(root, string(key.kind))); err != nil {
+			return nil, err
+		}
+		return build(gen, l)
+	}()
+	err = transact(context.Background(), root, func(c *catalog) error {
+		lr := c.Leases[id]
+		if !lr.canClose() {
+			return errors.New("prepared build retained: client settlement or runtime absence unproven")
+		}
+		ok := buildErr == nil && lr.Phase == active && lr.Absent
+		if ok {
+			g.Status, g.Bins = "ready", slices.Clone(bins)
+			c.Current[key.sum] = id
+			c.Leases[usage] = leaseRecord{Phase: pending, Engine: engine, Generations: []string{id}}
+		} else {
+			g.Status = "failed"
+			if buildErr == nil {
+				buildErr = errors.New("prepared build did not complete a verified runtime")
+			}
+		}
+		c.Generations[id] = g
+		lr.Phase = closed
+		c.Leases[id] = lr
+		return nil
+	})
+	if err = errors.Join(buildErr, err); err != nil {
+		return Generation{}, nil, err
+	}
+	return s.generation(id, g), &Lease{s, usage}, nil
+}
+
+type Collection struct{ Removed, Kept []string }
+
+func (s Store) Collect(ctx context.Context) (Collection, error) {
+	root, err := s.open()
+	if err != nil {
+		return Collection{}, err
+	}
+	defer root.Close()
+	f, err := lock(ctx, root, "collect")
+	if err != nil {
+		return Collection{}, err
+	}
+	defer f.Close()
+	report := Collection{}
+	// Remove closed staging before dropping records that identify it.
+	var ids []string
+	if err = transact(ctx, root, func(c *catalog) error {
+		for id, l := range c.Leases {
+			if l.Phase == closed {
+				ids = append(ids, id)
+			} else {
+				report.Kept = append(report.Kept, fmt.Sprintf("%s: %s lease; teardown not committed", runtimeName(id), l.Phase))
+			}
+		}
+		return nil
+	}); err != nil {
+		return report, err
+	}
+	for _, id := range ids {
+		if err = root.RemoveAll(filepath.Join("staging", id)); err != nil {
+			return report, err
+		}
+	}
+	if err = syncDir(root, "staging"); err != nil {
+		return report, err
+	}
+	if err = transact(ctx, root, func(c *catalog) error {
+		for _, id := range ids {
+			delete(c.Leases, id)
+		}
+		return nil
+	}); err != nil {
+		return report, err
+	}
+	for _, kind := range []Kind{Dependencies, Tools} {
+		remove := map[string]generationRecord{}
+		if err = transact(ctx, root, func(c *catalog) error {
+			pins := map[string]bool{}
+			for _, l := range c.Leases {
+				if l.Phase != closed {
+					for _, id := range l.Generations {
+						pins[id] = true
+					}
+				}
+			}
+			for _, g := range c.Generations {
+				if g.Tool != "" {
+					pins[g.Tool] = true
+				}
+			}
+			for id, g := range c.Generations {
+				if g.Kind != kind {
+					continue
+				}
+				if pins[id] || g.Status == "building" {
+					report.Kept = append(report.Kept, id+": pinned or build not finalized")
+					continue
+				}
+				g.Status = "deleting"
+				c.Generations[id] = g
+				remove[id] = g
+				if c.Current[g.Key] == id {
+					delete(c.Current, g.Key)
+				}
+			}
+			return nil
+		}); err != nil {
+			return report, err
+		}
+		for id, g := range remove {
+			if err = root.RemoveAll(g.dir(id)); err != nil {
+				return report, err
+			}
+		}
+		if err = syncDir(root, string(kind)); err != nil {
+			return report, err
+		}
+		if err = transact(ctx, root, func(c *catalog) error {
+			for id := range remove {
+				delete(c.Generations, id)
+				report.Removed = append(report.Removed, id)
+			}
+			return nil
+		}); err != nil {
+			return report, err
+		}
+	}
+	slices.Sort(report.Removed)
+	slices.Sort(report.Kept)
+	return report, nil
+}

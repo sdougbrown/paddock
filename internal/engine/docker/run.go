@@ -66,21 +66,8 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 		Watchdog: func(name string, dirs runstage.RunDirs) (runstage.Finisher, error) {
 			return e.startWatchdog(name, dirs)
 		},
-		Argv: func(s runstage.ContainerArgv) []string {
-			return e.runArgv(runSpec{
-				Name:        s.Name,
-				TTY:         s.TTY,
-				NetworkNone: s.NetworkNone,
-				CPUs:        s.CPUs,
-				Memory:      s.Memory,
-				Mounts:      s.Mounts,
-				Workdir:     s.Workdir,
-				Env:         s.Env,
-				Entrypoint:  s.Entrypoint,
-				Image:       s.Image,
-				Args:        s.Args,
-			})
-		},
+		ExecArgv: e.execArgv,
+		Argv:     e.runArgv,
 	}
 }
 
@@ -90,6 +77,16 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 func (e *Engine) cli(args ...string) error {
 	_, err := e.cliOutput(context.Background(), args...)
 	return err
+}
+
+func (e *Engine) StopContainer(name string) error {
+	if err := e.defaults(); err != nil {
+		return err
+	}
+	if !e.isRunning(name) {
+		return nil
+	}
+	return e.stopContainer(name, runstage.OrphanStopGrace)
 }
 
 // stopContainer asks the container to stop, killing it after secs seconds.

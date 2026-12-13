@@ -62,14 +62,15 @@ type ContainerOps struct {
 	// Watchdog starts the crash watchdog for name; Finish on the returned
 	// handle tells it the run ended normally.
 	Watchdog func(name string, dirs RunDirs) (Finisher, error)
-	// Argv builds the full command — the runtime binary first — for the
-	// staged run.
-	Argv func(s ContainerArgv) []string
+	// Both commands include the runtime binary as argv[0].
+	ExecArgv func(name string, tty bool, env, args []string) []string
+	Argv     func(s ContainerArgv) []string
 }
 
 // ContainerArgv is everything the runtime's argv builder needs. It holds no
 // secret values.
 type ContainerArgv struct {
+	Detach      bool
 	Name        string
 	TTY         bool
 	NetworkNone bool
@@ -93,14 +94,14 @@ const OrphanStopGrace = 2
 // chain, watchdog, supervision, and exit-code propagation. The runtime's
 // shape comes from ops; the sequence is shared.
 func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerOps) (int, error) {
-	if p.Instance != nil {
-		return 1, fmt.Errorf("shared instances (--instance %q) are not yet supported on %s", p.Instance.Key, ops.EngineName)
-	}
 	if p.Engine != "" && p.Engine != ops.EngineName {
 		return 1, fmt.Errorf("plan engine %q is not %s", p.Engine, ops.EngineName)
 	}
 	if p.Workdir == "" {
 		return 1, errors.New("plan has no workdir")
+	}
+	if p.Instance != nil {
+		return containerRunShared(ctx, p, verify, ops)
 	}
 	secrets, err := ResolveSecrets(p.Env, ops.Lookup)
 	if err != nil {

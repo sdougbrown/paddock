@@ -9,6 +9,25 @@ import (
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
+func RunIO(a []string, s ContainerArgv) []string {
+	if s.Detach {
+		return append(a, "-d")
+	}
+	a = append(a, "-i")
+	if s.TTY {
+		a = append(a, "-t")
+	}
+	return a
+}
+
+func ExecArgv(a []string, name string, tty bool, env, args []string) []string {
+	a = RunIO(append(a, "exec"), ContainerArgv{TTY: tty})
+	for _, v := range env {
+		a = append(a, "-e", v)
+	}
+	return append(append(a, name), args...)
+}
+
 // GuestMount is one bind mount into the guest. The run's -v flags and the
 // init config's verify list are both derived from the same []GuestMount.
 type GuestMount struct {
@@ -18,6 +37,7 @@ type GuestMount struct {
 
 // MountLayout holds the paddock-managed host paths that join the plan's mounts.
 type MountLayout struct {
+	WorkersDir     string
 	Dirs           RunDirs
 	BinDir         string // host dir mounted at initcfg.BinDir; empty for none
 	TranscriptDir  string // same path on host and in the guest
@@ -46,6 +66,9 @@ func GuestMounts(p *plan.Plan, l MountLayout) ([]GuestMount, error) {
 		{l.Dirs.State, initcfg.StateDir, true},
 		{l.Dirs.Secrets, initcfg.SecretsDir, false},
 		{l.Dirs.Log, initcfg.LogDir, false},
+	}
+	if l.WorkersDir != "" {
+		managed = append(managed, GuestMount{l.WorkersDir, initcfg.WorkersDir, false})
 	}
 	if l.BinDir != "" {
 		managed = append(managed, GuestMount{l.BinDir, initcfg.BinDir, true})

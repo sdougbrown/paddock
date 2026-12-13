@@ -101,6 +101,12 @@ runs the allowlist proxy as a separate uid, and installs a firewall the agent ca
 
 13. **The bwrap engine's settings enforcement is scope-bounded.** The container engines write managed settings at the system scope (`/etc/claude-code/managed-settings.json`), which Claude Code puts above every project-scope file. The bwrap engine cannot write there (the host rootfs is read-only and the engine runs unprivileged), so it pins the managed settings read-only over the user-scope path and over any project-scope settings files that exist in the workspace at staging time. An agent that *creates* a project-scope settings file mid-run cannot change the current run's policy (settings load at startup), but the created file can influence a later run in the same workspace. Remove the created file, or run untrusted workspaces on a container engine.
 
+14. **Workers in a shared container must trust each other.** They share one agent UID,
+   PID namespace, network policy and writable worker mount. Separate homes prevent accidental
+   collisions, not deliberate access to another worker's files, staged credentials or processes.
+   With Podman's keep-id mapping the agent also owns the worker directories and can replace
+   entries even when the files are root-owned. Use separate containers across trust boundaries.
+
 ## Notes on the network policy
 
 - DNS is permitted only from the proxy uid. The agent's lookups cannot reach a resolver, so a name

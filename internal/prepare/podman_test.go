@@ -47,7 +47,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestProjectProvisionPodman(t *testing.T) {
+func projectPodmanFixture(t *testing.T) (initBin, dockerfile, tag string, bin []byte) {
+	t.Helper()
 	if os.Getenv("PADDOCK_PREP_TESTS") != "1" {
 		t.Skip("set PADDOCK_PREP_TESTS=1 and PADDOCK_TEST_MISE to the pinned Linux x64 binary")
 	}
@@ -58,17 +59,14 @@ func TestProjectProvisionPodman(t *testing.T) {
 	if err != nil || "sha256:"+checksum(bin) != misePin {
 		t.Fatal("exact vetted mise binary unavailable", err)
 	}
-	initBin := filepath.Join(t.TempDir(), "paddock-init")
+	initBin = filepath.Join(t.TempDir(), "paddock")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", initBin, "../../cmd/paddock")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build init: %v\n%s", err, out)
 	}
-	pod := func(args ...string) *exec.Cmd {
-		return exec.Command("podman", append([]string{"--remote=false"}, args...)...)
-	}
 	layer := t.TempDir()
-	dockerfile := "ARG PADDOCK_PARENT\nFROM ${PADDOCK_PARENT}\nCOPY --chmod=0755 mise /usr/local/bin/mise\nENV SECRET=ambient-image-value MISE_OFFLINE=0\nLABEL paddock-prep-fixture=" + filepath.Base(filepath.Dir(layer)) + "\n"
+	dockerfile = "ARG PADDOCK_PARENT\nFROM ${PADDOCK_PARENT}\nCOPY --chmod=0755 mise /usr/local/bin/mise\nENV SECRET=ambient-image-value MISE_OFFLINE=0\nLABEL paddock-prep-fixture=" + filepath.Base(filepath.Dir(layer)) + "\n"
 	df := filepath.Join(layer, "Dockerfile")
 	put(t, df, dockerfile, 0600)
 	put(t, filepath.Join(layer, "mise"), string(bin), 0700)
@@ -81,15 +79,24 @@ func TestProjectProvisionPodman(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag := imgtag.LayerTag("fixture", digest)
-	if out, err := pod("build", "--pull=never", "--network=none", "--build-arg", "PADDOCK_PARENT=localhost/"+base, "-t", tag, "-f", df, layer).CombinedOutput(); err != nil {
+	tag = imgtag.LayerTag("fixture", digest)
+	if out, err := fixturePodman("build", "--pull=never", "--network=none", "--build-arg", "PADDOCK_PARENT=localhost/"+base, "-t", tag, "-f", df, layer).CombinedOutput(); err != nil {
 		t.Fatalf("local image build: %v\n%s", err, out)
 	}
 	t.Cleanup(func() {
-		if out, err := pod("rmi", tag).CombinedOutput(); err != nil {
+		if out, err := fixturePodman("rmi", "--no-prune", tag).CombinedOutput(); err != nil {
 			t.Errorf("remove fixture image: %v %s", err, out)
 		}
 	})
+	return initBin, dockerfile, tag, bin
+}
+
+func fixturePodman(args ...string) *exec.Cmd {
+	return exec.Command("podman", append([]string{"--remote=false"}, args...)...)
+}
+
+func TestProjectProvisionPodman(t *testing.T) {
+	initBin, dockerfile, tag, bin := projectPodmanFixture(t)
 	for _, name := range []string{"mise.toml", ".mise.toml"} {
 		t.Run(name, func(t *testing.T) {
 			root, home, ws := t.TempDir(), t.TempDir(), t.TempDir()
@@ -105,7 +112,7 @@ func TestProjectProvisionPodman(t *testing.T) {
 			put(t, override, fmt.Sprintf("[containers]\nvolumes=[%q]\n", companion+":/override-sentinel:ro"), 0600)
 			t.Setenv("CONTAINERS_CONF", preconf)
 			t.Setenv("CONTAINERS_CONF_OVERRIDE", override)
-			if out, err := pod("--default-mounts-file=/dev/null", "run", "--rm", "--pull=never", "--network=none", tag,
+			if out, err := fixturePodman("--default-mounts-file=/dev/null", "run", "--rm", "--pull=never", "--network=none", "--security-opt", "label=disable", tag,
 				"/bin/sh", "-ec", `test -f /configured-sentinel && test -f /override-sentinel`).CombinedOutput(); err != nil {
 				t.Fatalf("ambient config control: %v\n%s", err, out)
 			}

@@ -1,7 +1,7 @@
 # paddock
 
-paddock runs one command in a sandbox (an Apple `container` VM, a rootless podman container, or a
-bubblewrap namespace) with a resolved set of mounts, limits, and network policy.
+paddock runs one command in a sandbox (an Apple `container` VM, a rootless podman or docker
+container, or a bubblewrap namespace) with a resolved set of mounts, limits, and network policy.
 
 ## Layering rule
 
@@ -28,9 +28,9 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
 ## Package layout
 
 - `cmd/paddock`: thin CLI. It also has two re-exec roles: the guest `paddock-init` when argv[0] is
-  `paddock-init`, and the host watchdog, which `main` hands to `applecontainer.Dispatch` and
-  `podman.Dispatch` before any other argument handling. Without those calls Run cannot start its
-  watchdog, so every run fails.
+  `paddock-init`, and the host watchdog, which `main` hands to `applecontainer.Dispatch`,
+  `podman.Dispatch`, and `docker.Dispatch` before any other argument handling. Without those calls
+  Run cannot start its watchdog, so every run fails.
 - `internal/config`: strict TOML types and loaders for profiles and specs, config root
 - `internal/resolve`: extends chain, trust rules, value sources, spec selection, mounts
 - `internal/plan`: the Plan struct produced by resolve and consumed by engines, and the mount rule
@@ -44,6 +44,8 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
   init config, per-run directories
 - `internal/engine/podman`: the Podman engine; direct rootless by default, with
   `--security-opt label=disable` for SELinux hosts and explicit `Sudo` for legacy rootful access
+- `internal/engine/docker`: the Docker engine for standard Docker hosts; the same shared
+  machinery as podman, with Docker's own defaults instead of Podman's user-namespace flags
 - `internal/engine/bwrap`: the bubblewrap engine, tier-0 same-user isolation: no image, no
   paddock-init, host or none egress only
 - `internal/runstage`: the host-side run staging both engines share: run directories, mounts,
@@ -113,9 +115,10 @@ comparison — macOS resolves `/var` to `/private/var`.
   PRs. Before tagging a release, run `make container-test` on the integrated candidate on Apple
   silicon with Apple `container`. Record the tested commit, macOS and runtime versions, and result.
   A missing or failing run blocks release. Keep macOS CI and Darwin vet/build checks on PRs.
-- `make container-test` also covers the podman engine when run on a Linux host with Podman
-  (`TestPodmanRealInit`, gated on `PADDOCK_PODMAN_TESTS=1`; set `PADDOCK_PODMAN_SUDO=1` when podman
-  is reached through sudo). Changes to `internal/engine/podman`, the shared run loop, or
+- `make container-test` also covers the podman and docker engines when run on a Linux host:
+  `TestPodmanRealInit`, gated on `PADDOCK_PODMAN_TESTS=1` (set `PADDOCK_PODMAN_SUDO=1` when podman
+  is reached through sudo), and `TestDockerRealInit`, gated on `PADDOCK_DOCKER_TESTS=1`. Changes
+  to `internal/engine/podman`, `internal/engine/docker`, the shared run loop, or
   `internal/guest/pinit` need a passing Linux run before merge.
 - The bwrap engine's real test runs on any Linux host with bubblewrap:
   `PADDOCK_BWRAP_TESTS=1 go test ./internal/engine/bwrap -run TestBwrapReal`. A change to the bwrap

@@ -132,6 +132,11 @@ memory = "6G"
 				t.Errorf("engine = %q; want podman", p.Engine)
 			}
 		}},
+		{"docker engine", strings.Replace(ok, "apple-container", "docker", 1), "", func(t *testing.T, p *Profile) {
+			if p.Engine != "docker" {
+				t.Errorf("engine = %q; want docker", p.Engine)
+			}
+		}},
 		{"bwrap engine", strings.Replace(strings.Replace(strings.Replace(strings.Replace(ok, "apple-container", "bwrap", 1), "policy = \"allowlist\"", "policy = \"none\"", 1), "cpus = 4\n", "", 1), "memory = \"6G\"\n", "", 1), "", func(t *testing.T, p *Profile) {
 			if p.Engine != "bwrap" {
 				t.Errorf("engine = %q; want bwrap", p.Engine)
@@ -139,7 +144,7 @@ memory = "6G"
 		}},
 		{"bwrap with limits", strings.Replace(strings.Replace(ok, "apple-container", "bwrap", 1), "policy = \"allowlist\"", "policy = \"none\"", 1), "cannot enforce cpu or memory limits", nil},
 		{"bwrap with allowlist", strings.Replace(strings.Replace(ok, "apple-container", "bwrap", 1), "policy = \"allowlist\"", "policy = \"allowlist\"", 1), "cannot enforce an egress allowlist", nil},
-		{"bad engine", strings.Replace(ok, "apple-container", "docker", 1), "want one of", nil},
+		{"bad engine", strings.Replace(ok, "apple-container", "containerd", 1), "want one of", nil},
 		{"bad mode", strings.Replace(ok, `"rw"`, `"wx"`, 1), "workspace.mode", nil},
 		{"bad policy", strings.Replace(ok, "allowlist", "open", 1), "network.policy", nil},
 		{"bad run set name", strings.Replace(ok, `run = ["anthropic"]`, `run = ["-bad"]`, 1), "network.run", nil},
@@ -248,12 +253,12 @@ func TestLoadProfileRejectsSpecStyleName(t *testing.T) {
 }
 
 func TestValidEngine(t *testing.T) {
-	for _, name := range []string{"apple-container", "podman", "bwrap", "auto"} {
+	for _, name := range []string{"apple-container", "podman", "docker", "bwrap", "auto"} {
 		if !ValidEngine(name) {
 			t.Errorf("ValidEngine(%q) = false; want true", name)
 		}
 	}
-	for _, name := range []string{"", "docker", "Auto", "apple"} {
+	for _, name := range []string{"", "containerd", "Auto", "apple"} {
 		if ValidEngine(name) {
 			t.Errorf("ValidEngine(%q) = true; want false", name)
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/engine/applecontainer"
+	"github.com/sdougbrown/paddock/internal/engine/docker"
 	"github.com/sdougbrown/paddock/internal/engine/podman"
 	"github.com/sdougbrown/paddock/internal/guest/pinit"
 	"github.com/sdougbrown/paddock/internal/plan"
@@ -35,6 +36,9 @@ func main() {
 	if code, handled := podman.Dispatch(os.Args[1:]); handled {
 		os.Exit(code)
 	}
+	if code, handled := docker.Dispatch(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	os.Exit(clicontract.Run(app(), paddockAdapter{}, os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -44,7 +48,7 @@ func planFlagDecls(cmd *clicontract.Command) {
 		{Name: "profile", Kind: clicontract.String, Usage: "profile name (required)"},
 		{Name: "spec", Kind: clicontract.String, Usage: "spec ref (default: from git origin, else profile default_spec)"},
 		{Name: "workspace", Kind: clicontract.String, Usage: "workspace directory (default: current directory)"},
-		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, bwrap)"},
+		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, docker, bwrap)"},
 	}...)
 }
 

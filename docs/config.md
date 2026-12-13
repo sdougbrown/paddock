@@ -41,7 +41,7 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 
 | Key | Type and default | Validation and effect |
 | --- | --- | --- |
-| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"bwrap"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
+| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"docker"`, `"bwrap"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
 | `default_spec` | string; empty | Valid spec reference. Used only after origin selection fails. |
 | `workspace.mode` | string; `"ro"` | `"ro"` or `"rw"`. Mounts the workspace at the same path in the guest, read-only or read-write in both phases. Setup requires `"rw"`. |
 | `workspace.readonly` | array of strings; `[]` | Relative paths inside the workspace. Each must resolve to an existing directory inside it, including after symlink resolution. Mounts each at its host path read-only, even when the workspace is writable. |

@@ -90,6 +90,15 @@ type ContainerArgv struct {
 // everywhere.
 const OrphanStopGrace = 2
 
+// StopIfRunning stops a running container with OrphanStopGrace. Engines share
+// this helper so the liveness gate and stop grace stay single-sourced.
+func StopIfRunning(name string, isRunning func(string) bool, stop func(string, int) error) error {
+	if name == "" || !isRunning(name) {
+		return nil
+	}
+	return stop(name, OrphanStopGrace)
+}
+
 // ContainerRun runs a container-engine plan to completion: staging, image
 // chain, watchdog, supervision, and exit-code propagation. The runtime's
 // shape comes from ops; the sequence is shared.

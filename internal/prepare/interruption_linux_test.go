@@ -109,14 +109,16 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 					"PATH="+barriers+":"+os.Getenv("PATH"), "INTERRUPTION_DIR=")
 				return cmd
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-			defer cancel()
-			for _, cmd := range []*exec.Cmd{command(ctx, []string{"trust", "approve"}, "--digest", r.Review.Digest()),
-				command(ctx, []string{"prepare"}, "--no-prompt")} {
+			setup, finishSetup := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer finishSetup()
+			for _, cmd := range []*exec.Cmd{command(setup, []string{"trust", "approve"}, "--digest", r.Review.Digest()),
+				command(setup, []string{"prepare"}, "--no-prompt")} {
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("%v: %v\n%s", cmd.Args, err, out)
 				}
 			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
 			current := func() []string {
 				entries, err := store.Inventory(ctx)
 				if err != nil {
@@ -166,9 +168,10 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 				}
 			})
 			reader := bufio.NewReader(events)
+			deadline := time.Now().Add(time.Minute)
 			read := func() string {
 				t.Helper()
-				if err := events.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
+				if err := events.SetReadDeadline(deadline); err != nil {
 					t.Fatal(err)
 				}
 				line, err := reader.ReadString('\n')
@@ -203,10 +206,22 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 			}
 			t.Logf("controller pid=%d", cmd.Process.Pid)
 			var name string
+			var pid int
 			watchdogFD := -1
 			waitWatchdog := func() error {
-				p := []unix.PollFd{{Fd: int32(watchdogFD), Events: unix.POLLIN}}
 				until := time.Now().Add(35 * time.Second)
+				if watchdogFD < 0 {
+					// Only failure cleanup can reach this fallback. Never signal a
+					// numeric PID or use its disappearance to certify a test pass.
+					for time.Now().Before(until) {
+						if errors.Is(unix.Kill(pid, 0), unix.ESRCH) {
+							return nil
+						}
+						time.Sleep(50 * time.Millisecond)
+					}
+					return errors.New("watchdog still present after pidfd failure")
+				}
+				p := []unix.PollFd{{Fd: int32(watchdogFD), Events: unix.POLLIN}}
 				for remaining := time.Until(until); remaining > 0; remaining = time.Until(until) {
 					n, err := unix.Poll(p, int(remaining.Milliseconds()))
 					if err != unix.EINTR {
@@ -232,7 +247,7 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 				fmt.Fprintln(launch, "abort")
 				fmt.Fprintln(stop, "go")
 				fmt.Fprintln(query, "go")
-				if watchdogFD >= 0 {
+				if pid > 1 {
 					if err := waitWatchdog(); err != nil {
 						t.Error(err)
 					}
@@ -243,7 +258,6 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 					}
 				}
 			})
-			var pid int
 			if _, err := fmt.Sscanf(read(), "launch %s %d", &name, &pid); err != nil || pid <= 1 {
 				t.Fatalf("invalid launch event: %q %d: %v", name, pid, err)
 			}
@@ -260,6 +274,7 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 				expect("fixture-1.2.3") // Result from the prepared dependency mount.
 				expect("reviewed")
 			}
+			deadline = time.Now().Add(runstage.LeasedCancelTimeout)
 			if err := cmd.Process.Kill(); err != nil {
 				t.Fatal(err)
 			}
@@ -292,12 +307,6 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 				retained()
 				send(launch, "go")
 				expect("client-return 0")
-				out, err := fixturePodman("events", "--stream=false", "--since", since, "--filter", "container="+name,
-					"--filter", "event=start", "--format", "{{.Name}}").CombinedOutput()
-				if err != nil || strings.TrimSpace(string(out)) != name {
-					t.Fatalf("missing real late runtime start: %q, %v", out, err)
-				}
-				t.Logf("real late start: %s", name)
 				retained()
 				send(launch, "go")
 			} else {
@@ -317,6 +326,14 @@ command=['/bin/sh','-ec','fixture > "$PADDOCK_OUTPUT/result"; cat input >> "$PAD
 			send(query, answer)
 			if err := waitWatchdog(); err != nil {
 				t.Fatal(err)
+			}
+			if mode == "late_prep" {
+				out, err := fixturePodman("events", "--stream=false", "--since", since, "--filter", "container="+name,
+					"--filter", "event=start", "--format", "{{.Name}}").CombinedOutput()
+				if err != nil || strings.TrimSpace(string(out)) != name {
+					t.Fatalf("missing real late runtime start: %q, %v", out, err)
+				}
+				t.Logf("real late start: %s", name)
 			}
 			out, err := fixturePodman("container", "exists", name).CombinedOutput()
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(out) != 0 {

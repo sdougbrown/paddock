@@ -20,8 +20,14 @@ import (
 )
 
 var ErrMiss = errors.New("prepared generation not found")
+var ErrCommitUncertain = errors.New("prepared catalog update is visible but durability is unconfirmed")
+var errCatalogUnchanged = errors.New("prepared catalog unchanged")
 
-type Store struct{ Home string }
+type Store struct {
+	Home        string
+	syncOutput  func(*os.File) error
+	afterRename func(*os.Root) error
+}
 
 type Generation struct {
 	ID, Host, Guest string
@@ -201,17 +207,25 @@ func (c *catalog) valid() bool {
 
 // transact is the sole writer of references and current pointers. Destructive
 // work first commits a tombstone; physical removal never holds this lock.
-func transact(ctx context.Context, root *os.Root, fn func(*catalog) error) error {
+func (s Store) transact(ctx context.Context, root *os.Root, fn func(*catalog) error) error {
 	f, err := lock(ctx, root, "metadata")
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	// A rename by an earlier writer may be visible but not yet durable.
+	// Establish a barrier before using that catalog to grant access or delete.
+	if err = syncDir(root, "."); err != nil {
+		return err
+	}
 	c, err := readCatalog(root)
 	if err != nil {
 		return err
 	}
 	if err = fn(c); err != nil {
+		if errors.Is(err, errCatalogUnchanged) {
+			return nil
+		}
 		return err
 	}
 	b, err := json.Marshal(c)
@@ -235,10 +249,20 @@ func transact(ctx context.Context, root *os.Root, fn func(*catalog) error) error
 	if err = root.Rename(name, "catalog.json"); err != nil {
 		return err
 	}
-	return syncDir(root, ".")
+	if s.afterRename != nil {
+		err = s.afterRename(root)
+	} else {
+		err = syncDir(root, ".")
+	}
+	if err != nil {
+		return errors.Join(ErrCommitUncertain, err)
+	}
+	return nil
 }
 
 // Acquire checks all keys and pins their exact generations in one transaction.
+// On ErrCommitUncertain, a returned lease must not be launched; the caller
+// owns its release, even though the acquisition was not confirmed durable.
 func (s Store) Acquire(engine string, keys ...Key) ([]Generation, *Lease, error) {
 	root, err := s.open()
 	if err != nil {
@@ -254,7 +278,7 @@ func (s Store) acquire(ctx context.Context, root *os.Root, engine string, keys [
 	}
 	id := randomID()
 	var gens []Generation
-	err := transact(ctx, root, func(c *catalog) error {
+	err := s.transact(ctx, root, func(c *catalog) error {
 		l := leaseRecord{Phase: pending, Engine: engine}
 		for _, key := range keys {
 			gen := c.Current[key.sum]
@@ -272,14 +296,15 @@ func (s Store) acquire(ctx context.Context, root *os.Root, engine string, keys [
 		c.Leases[id] = l
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrCommitUncertain) {
 		return nil, nil, err
 	}
-	return gens, &Lease{s, id}, nil
+	return gens, &Lease{s, id}, err
 }
 
 // Ensure serializes same-key builds. It hands back a separate pending usage
 // lease atomically with publication, so GC cannot win in the handoff gap.
+// A lease returned with ErrCommitUncertain has the same release rule as Acquire.
 func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string, build func(Generation, *Lease) ([]string, error)) (Generation, *Lease, error) {
 	if !hexName(key.sum, 64) || engine == "" || build == nil {
 		return Generation{}, nil, errors.New("invalid prepared build request")
@@ -296,8 +321,8 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 	defer f.Close()
 	if !refresh {
 		gs, l, err := s.acquire(ctx, root, engine, []Key{key})
-		if err == nil {
-			return gs[0], l, nil
+		if l != nil {
+			return gs[0], l, err
 		}
 		if !errors.Is(err, ErrMiss) {
 			return Generation{}, nil, err
@@ -306,7 +331,7 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 	id, usage := randomID(), randomID()
 	g := generationRecord{Kind: key.kind, Key: key.sum, Facets: key.facets, Tool: key.tool, Status: "building"}
 	l := &Lease{s, id}
-	err = transact(ctx, root, func(c *catalog) error {
+	err = s.transact(ctx, root, func(c *catalog) error {
 		if g.Tool != "" {
 			if tool := c.Generations[g.Tool]; tool.Kind != Tools || tool.Status != "ready" {
 				return ErrMiss
@@ -317,6 +342,9 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, ErrCommitUncertain) {
+			return Generation{}, nil, errors.Join(err, s.failBuild(context.Background(), root, id))
+		}
 		return Generation{}, nil, err
 	}
 	gen := s.generation(id, g)
@@ -333,7 +361,14 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 		}
 		return build(gen, l)
 	}()
-	err = transact(context.Background(), root, func(c *catalog) error {
+	if buildErr == nil {
+		if err = checkBuildReady(ctx, root, id); err != nil {
+			buildErr = err
+		} else {
+			buildErr = s.flushGeneration(root, filepath.Join(g.dir(id), "output"))
+		}
+	}
+	err = s.transact(context.Background(), root, func(c *catalog) error {
 		lr := c.Leases[id]
 		if !lr.canClose() {
 			return errors.New("prepared build retained: client settlement or runtime absence unproven")
@@ -354,6 +389,9 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 		c.Leases[id] = lr
 		return nil
 	})
+	if g.Status == "ready" && errors.Is(err, ErrCommitUncertain) {
+		return s.generation(id, g), &Lease{s, usage}, err
+	}
 	if err = errors.Join(buildErr, err); err != nil {
 		return Generation{}, nil, err
 	}
@@ -376,7 +414,7 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 	report := Collection{}
 	// Remove closed staging before dropping records that identify it.
 	var ids []string
-	if err = transact(ctx, root, func(c *catalog) error {
+	if err = s.transact(ctx, root, func(c *catalog) error {
 		for id, l := range c.Leases {
 			if l.Phase == closed {
 				ids = append(ids, id)
@@ -396,7 +434,7 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 	if err = syncDir(root, "staging"); err != nil {
 		return report, err
 	}
-	if err = transact(ctx, root, func(c *catalog) error {
+	if err = s.transact(ctx, root, func(c *catalog) error {
 		for _, id := range ids {
 			delete(c.Leases, id)
 		}
@@ -406,7 +444,7 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 	}
 	for _, kind := range []Kind{Dependencies, Tools} {
 		remove := map[string]generationRecord{}
-		if err = transact(ctx, root, func(c *catalog) error {
+		if err = s.transact(ctx, root, func(c *catalog) error {
 			pins := map[string]bool{}
 			for _, l := range c.Leases {
 				if l.Phase != closed {
@@ -447,7 +485,7 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 		if err = syncDir(root, string(kind)); err != nil {
 			return report, err
 		}
-		if err = transact(ctx, root, func(c *catalog) error {
+		if err = s.transact(ctx, root, func(c *catalog) error {
 			for id := range remove {
 				delete(c.Generations, id)
 				report.Removed = append(report.Removed, id)

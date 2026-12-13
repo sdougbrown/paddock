@@ -54,7 +54,7 @@ func (l *Lease) update(apply func(*leaseRecord) error) error {
 		return err
 	}
 	defer root.Close()
-	return transact(context.Background(), root, func(c *catalog) error {
+	return l.store.transact(context.Background(), root, func(c *catalog) error {
 		r, ok := c.Leases[l.id]
 		if !ok || r.Phase == closed {
 			return errors.New("prepared lease not open")
@@ -74,7 +74,7 @@ func (l *Lease) Stage() (string, error) {
 	}
 	defer root.Close()
 	name := filepath.Join("staging", l.id)
-	err = transact(context.Background(), root, func(c *catalog) error {
+	err = l.store.transact(context.Background(), root, func(c *catalog) error {
 		r, ok := c.Leases[l.id]
 		if !ok || r.Phase == closed {
 			return errors.New("prepared lease not open")
@@ -133,7 +133,16 @@ func (l *Lease) ConfirmAbsent() error {
 }
 
 func (l *Lease) Close() error {
-	return l.update(func(r *leaseRecord) error {
+	root, err := l.store.open()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return l.store.transact(context.Background(), root, func(c *catalog) error {
+		r, ok := c.Leases[l.id]
+		if !ok || r.Phase == closed {
+			return errCatalogUnchanged
+		}
 		if r.Build {
 			return errors.New("prepared build lease closes at finalization")
 		}
@@ -141,6 +150,7 @@ func (l *Lease) Close() error {
 			return errors.New("prepared lease requires proven settlement and absence")
 		}
 		r.Phase = closed
+		c.Leases[l.id] = r
 		return nil
 	})
 }

@@ -77,8 +77,16 @@ func (b Builder) Prepare(ctx context.Context, review *resolve.Review, refresh bo
 	key := ToolKey(id, policy, encode([]string{p.Manifest, string(p.Mise)}), string(p.Lock), encode(artifacts))
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, result.Close())
-			result = Prepared{}
+			// A visible catalog commit may return a pin with an error. Do not
+			// launch; release it, or return ownership if even release is uncertain.
+			closeErr := result.Close()
+			if errors.Is(closeErr, ErrCommitUncertain) {
+				closeErr = result.Close()
+			}
+			err = errors.Join(err, closeErr)
+			if closeErr == nil {
+				result = Prepared{}
+			}
 		}
 	}()
 	if len(artifacts) != 0 {

@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // TestBwrapReal runs a plan through real bubblewrap: workspace writes, the
@@ -81,6 +83,56 @@ func TestBwrapReal(t *testing.T) {
 	secrets, _ := filepath.Glob(filepath.Join(home, "state", "runs", "paddock-*", "secrets", "*"))
 	if len(secrets) != 0 {
 		t.Errorf("secrets artifact left behind: %v", secrets)
+	}
+}
+
+func TestBwrapRealNamedWorkspaces(t *testing.T) {
+	if os.Getenv("PADDOCK_BWRAP_TESTS") != "1" {
+		t.Skip("set PADDOCK_BWRAP_TESTS=1 to run plans through real bubblewrap")
+	}
+	home := t.TempDir()
+	root := config.Root{Dir: filepath.Join(home, "config")}
+	for _, dir := range []string{"primary", "extra/locked", "library", "config/profiles", "config/projects"} {
+		if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile := `engine = "bwrap"
+default_spec = "dev"
+[workspaces.extra]
+path = "~/extra"
+mode = "rw"
+readonly = ["locked"]
+[workspaces.library]
+path = "~/library"
+`
+	if err := os.WriteFile(filepath.Join(root.Dir, "profiles", "p.toml"), []byte(profile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root.SpecPath("dev"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "library", "fixture"), []byte("readable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := resolve.New(root, home)
+	argv := []string{"sh", "-c", `[ "$(cat "$2/fixture")" = readable ] && echo ok > "$1/wrote" && ! touch "$1/locked/wrote" && ! touch "$2/wrote"`,
+		"sh", filepath.Join(home, "extra"), filepath.Join(home, "library")}
+	p, err := r.Resolve(resolve.Options{Profile: "p", Workspace: filepath.Join(home, "primary"), Argv: argv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{Home: home}
+	if code, err := e.Run(t.Context(), p, engine.Options{}); err != nil || code != 0 {
+		t.Fatalf("Run = %d, %v", code, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(home, "extra", "wrote")); err != nil || string(got) != "ok\n" {
+		t.Fatalf("named output = %q, %v; want ok", got, err)
+	}
+	for _, dir := range []string{"extra/locked", "library"} {
+		if _, err := os.Stat(filepath.Join(home, dir, "wrote")); !os.IsNotExist(err) {
+			t.Errorf("%s unexpectedly allowed a write: %v", dir, err)
+		}
 	}
 }
 

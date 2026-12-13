@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"time"
 
 	"github.com/sdougbrown/paddock/internal/resolve"
@@ -72,7 +71,7 @@ func (e *Engine) defaults() error {
 		e.Home = h
 	}
 	if e.StateRoot == "" {
-		e.StateRoot = filepath.Join(e.Home, ".local", "state", "paddock")
+		e.StateRoot = resolve.StateRoot(e.Home)
 	}
 	if e.CacheRoot == "" {
 		e.CacheRoot = resolve.CacheRoot(e.Home)

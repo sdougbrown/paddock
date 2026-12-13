@@ -50,9 +50,10 @@ type ImageLayer struct {
 
 // Mount is a bind mount. Guest equals Host for same-path mounts.
 type Mount struct {
-	Host     string `json:"host"`
-	Guest    string `json:"guest"`
-	ReadOnly bool   `json:"read_only"`
+	Host      string `json:"host"`
+	Guest     string `json:"guest"`
+	ReadOnly  bool   `json:"read_only"`
+	Workspace string `json:"workspace,omitempty"` // name on an additional workspace root
 }
 
 // Check reports a mount that a bind-mount flag cannot express (a ':' in

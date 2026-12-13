@@ -31,7 +31,11 @@ runs the allowlist proxy as a separate uid, and installs a firewall the agent ca
    such as an OpenTelemetry metrics endpoint.
 2. **A read-write workspace is untrusted output.** The agent can write `.git/config` (fsmonitor,
    `core.sshCommand`), git hooks, `.envrc`, package scripts and similar files that run later with the
-   operator's privileges. Review the workspace before running anything from it on the host.
+   operator's privileges. Review each writable workspace before running anything from it on the host.
+   A profile can grant write access to multiple live checkouts during a run. A writable worktree
+   parent exposes every checkout below it and lets a run change paths another run may mount.
+   Writable common Git metadata affects all linked worktrees. Keep backing files for operator
+   config and engine state outside writable workspaces, including files reached through symlinks.
 3. **The transcript directory is read-write on the host.** The agent can forge session files or plant
    symlinks there. Treat transcripts as untrusted input.
 4. **Spec selection reads the git origin, which the agent can write.** An agent that changes the

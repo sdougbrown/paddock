@@ -440,6 +440,7 @@ func TestSchemaAgainstResolver(t *testing.T) {
 			{"empty argv", "version=1\nsetup.command=[]\nsetup.inputs=[]\n", "setup.command: nonempty argv", true},
 			{"empty argv0", "version=1\nsetup.command=['']\nsetup.inputs=[]\n", "setup.command: nonempty argv", true},
 			{"NUL in argv", "version=1\nsetup.command=['true',\"\\u0000\"]\nsetup.inputs=[]\n", "setup.command: NUL is not allowed", true},
+			{"NUL after newline in argv", "version=1\nsetup.command=['true',\"ok\\n\\u0000\"]\nsetup.inputs=[]\n", "setup.command: NUL is not allowed", true},
 			{"wrong input element type", "version=1\nsetup.command=['true']\nsetup.inputs=[1]\n", "invalid TOML syntax or field type", true},
 			{"unknown tools manifest", "version=1\ntools.manifest='other.toml'\n", "tools.manifest: expected", true},
 			{"invalid bundle name", "version=1\nbotfiles.bundle='bad name'\n", "botfiles.bundle: expected", true},

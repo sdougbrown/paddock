@@ -13,6 +13,7 @@ type Options struct {
 	// Verify runs the in-guest checks instead of the plan's argv.
 	Verify      bool
 	Preparation *Preparation
+	Worker      *Worker
 }
 
 // Image identifies the local immutable image and the effective runtime ABI.
@@ -21,11 +22,21 @@ type Image struct{ ID, OS, Arch, ABI string }
 // Preparation selects a pinned local image and the lifetime of its mounts.
 type Preparation struct {
 	Image          Image
-	Lease          PreparationLease
+	Lease          RuntimeLease
 	Stdout, Stderr io.Writer
 }
 
-type PreparationLease interface {
+// Worker carries store-validated generations held by one usage lease.
+// Unlike Preparation, it keeps the resolved run plan and ordinary streams.
+type Worker struct {
+	Image        Image
+	Lease        RuntimeLease
+	Mounts       []plan.Mount
+	BinPaths     []string
+	Dependencies string // stable guest path, empty if no dependency generation
+}
+
+type RuntimeLease interface {
 	Runtime() string
 	Stage() (string, error)
 	// Abort closes an unused worker lease only if no watchdog claimed it.

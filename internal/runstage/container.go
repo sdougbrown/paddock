@@ -32,6 +32,7 @@ type ContainerOps struct {
 	// the start error name it.
 	EngineName  string
 	Preparation *engine.Preparation
+	Worker      *engine.Worker
 	RunLeased   func(context.Context, string, string, *exec.Cmd) (int, error)
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
@@ -87,6 +88,7 @@ type ContainerArgv struct {
 	Image       string
 	Args        []string
 	Preparation bool
+	PinnedImage bool
 	NetworkNone bool
 }
 
@@ -107,19 +109,26 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		return 1, errors.New("plan has no workdir")
 	}
 	var reservedName string
-	prep := ops.Preparation
+	prep, worker := ops.Preparation, ops.Worker
+	var lease engine.RuntimeLease
+	if worker != nil {
+		lease = worker.Lease
+	}
 	if prep != nil {
-		reservedName = prep.Lease.Runtime()
+		lease = prep.Lease
+		ops.Stdin, ops.Stdout, ops.Stderr = nil, prep.Stdout, prep.Stderr
+		ops.Getenv = func(string) string { return "" }
+	}
+	if lease != nil {
+		reservedName = lease.Runtime()
 		if reservedName == "" {
-			return 1, errors.New("preparation lease has no runtime name")
+			return 1, errors.New("lease has no runtime name")
 		}
-		stage, err := prep.Lease.Stage()
+		stage, err := lease.Stage()
 		if err != nil {
 			return 1, err
 		}
 		ops.StateRoot = stage
-		ops.Stdin, ops.Stdout, ops.Stderr = nil, prep.Stdout, prep.Stderr
-		ops.Getenv = func(string) string { return "" }
 	}
 	name, tdir, err := PreflightRun(p, ops.Home, ops.StateRoot, reservedName, nil)
 	if err != nil {
@@ -127,7 +136,12 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	}
 	var maskTargets []string
 	if prep == nil {
-		maskTargets, err = resolve.PreparedMaskTargets(ops.Home, p.Mounts, tdir, RunRoot(ops.StateRoot, name))
+		runRoot := RunRoot(ops.StateRoot, name)
+		if worker != nil {
+			// This lease's staging is engine-owned, not a profile alias.
+			runRoot = ""
+		}
+		maskTargets, err = resolve.PreparedMaskTargets(ops.Home, p.Mounts, tdir, runRoot)
 		if err != nil {
 			return 1, err
 		}
@@ -193,12 +207,23 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		return 1, err
 	}
 	mounts = append(mounts, masks...)
+	if worker != nil {
+		for _, m := range worker.Mounts {
+			mounts = append(mounts, GuestMount{m.Host, m.Guest, true})
+		}
+	}
 	// pinit marks the config's transcript dir writable for the agent.
 	st, err := Stage(p, u, ops.Getenv, tdir, dirs, mounts, verify)
 	if err != nil {
 		return 1, err
 	}
 	cfg := st.Cfg
+	if worker != nil {
+		cfg.BinPaths = worker.BinPaths
+		if worker.Dependencies != "" {
+			cfg.Env = append(cfg.Env, dependenciesEnv+"="+worker.Dependencies)
+		}
+	}
 	if err := initcfg.Write(filepath.Join(dirs.State, filepath.Base(initcfg.ConfigPath)), cfg); err != nil {
 		return 1, err
 	}
@@ -220,6 +245,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		Image:       image,
 		Args:        ops.TestArgs,
 		Preparation: prep != nil,
+		PinnedImage: lease != nil,
 		NetworkNone: p.Network.Policy == initcfg.PolicyNone,
 	})
 	ops.Debugf("%s", strings.Join(argv, " "))

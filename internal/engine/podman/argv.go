@@ -20,6 +20,7 @@ type runSpec struct {
 	Image       string
 	Args        []string // arguments after the image
 	Preparation bool
+	PinnedImage bool
 	NetworkNone bool
 	HooksDir    string
 }
@@ -32,7 +33,7 @@ func (e *Engine) runArgv(s runSpec) []string {
 	if !e.Sudo {
 		a = append(a, "--default-mounts-file=/dev/null")
 	}
-	if s.Preparation {
+	if s.Preparation || s.PinnedImage {
 		a = append(a, "--hooks-dir="+s.HooksDir)
 	}
 	a = append(a, "run", "--rm")
@@ -51,8 +52,11 @@ func (e *Engine) runArgv(s runSpec) []string {
 			a = append(a, "--network=none")
 		}
 	}
+	if s.Preparation || s.PinnedImage {
+		a = append(a, "--pull=never", "--image-volume=ignore")
+	}
 	if s.Preparation {
-		a = append(a, "--pull=never", "--http-proxy=false", "--image-volume=ignore", "--log-driver=none",
+		a = append(a, "--http-proxy=false", "--log-driver=none",
 			"--env-host=false", "--hosts-file=none", "--no-healthcheck", "--systemd=false", "--sdnotify=ignore",
 			"--pid=private", "--ipc=private", "--uts=private", "--cgroupns=private", "--privileged=false")
 		if !s.NetworkNone {

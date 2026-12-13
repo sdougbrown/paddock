@@ -13,10 +13,10 @@ import (
 
 	"github.com/sdougbrown/paddock/images"
 	"github.com/sdougbrown/paddock/internal/config"
-	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/engine/podman"
 	"github.com/sdougbrown/paddock/internal/imgtag"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -130,6 +130,8 @@ printf '#!%%s\n' "$(command -v fixture)" > "$PADDOCK_OUTPUT/stable" && chmod 700
 					return initBin
 				case "SECRET":
 					return "operator-secret"
+				case "TERM":
+					return "fixture-term"
 				}
 				return ""
 			}}
@@ -168,27 +170,37 @@ printf '#!%%s\n' "$(command -v fixture)" > "$PADDOCK_OUTPUT/stable" && chmod 700
 			if err = os.RemoveAll(filepath.Join(b.Store.path(), "staging")); err != nil {
 				t.Fatal(err)
 			}
-			warm, err := b.Prepare(t.Context(), r.Review, false)
+			var stdout, stderr bytes.Buffer
+			put(t, filepath.Join(ws, "stdin"), "worker stdin\n", 0600)
+			stdin, err := os.Open(filepath.Join(ws, "stdin"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer warm.Close()
-			if warm.Tools.ID != first.Tools.ID || warm.Dependencies.ID != first.Dependencies.ID {
-				t.Fatal("warm launch rebuilt after source deletion")
+			defer stdin.Close()
+			e.Stdin, e.Stdout, e.Stderr = stdin, &stdout, &stderr
+			r.Network = plan.Network{Policy: "none"}
+			r.Claude.PersistTranscripts = true
+			r.Env = append(r.Env, plan.EnvVar{Name: "PATH", Source: plan.SourceLiteral, Value: "/usr/bin:/bin:/profile-path"})
+			r.Argv = []string{"/bin/sh", "-ec", `
+IFS= read -r payload
+[ "$SECRET" = operator-secret ]
+[ "${TERM:-}" = fixture-term ]
+[ "${PATH}" = "$1:/usr/bin:/bin:/profile-path" ]
+[ "$PADDOCK_DEPENDENCIES" = "$2" ]
+[ "$(command -v fixture)" = "$1/fixture" ]
+[ ! -e /run/paddock-secrets/secrets.env ]
+[ ! -e /configured-sentinel ] && [ ! -e /override-sentinel ]
+if touch "$1/forbidden" 2>/dev/null || touch "$2/forbidden" 2>/dev/null; then exit 96; fi
+printf '%s' transcript > "$3/worker-proof"
+printf '%s:%s\n' "$payload" "$("$PADDOCK_DEPENDENCIES/stable")"
+printf 'worker stderr\n' >&2
+exit 37`, "prepared-worker", first.Tools.Bins[0], first.Dependencies.Guest, resolve.TranscriptDir(home, r.Workdir)}
+			code, err := b.Run(t.Context(), r)
+			if err != nil || code != 37 || stdout.String() != "worker stdin:fixture-1.2.3\n" || stderr.String() != "worker stderr\n" {
+				t.Fatalf("prepared worker: code %d err %v stdout %q stderr %q", code, err, stdout.String(), stderr.String())
 			}
-			in, err := r.Review.PreparationInputs()
-			if err != nil {
-				t.Fatal(err)
-			}
-			image, err := e.PinnedImage(t.Context(), in.ImageTag)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var out bytes.Buffer
-			worker := &plan.Plan{Engine: "podman", Phase: plan.PhaseSetup, Workdir: "/", Network: plan.Network{Policy: "none"}, Argv: []string{warm.Dependencies.Guest + "/stable"}, Mounts: []plan.Mount{{Host: warm.Tools.Host, Guest: warm.Tools.Guest, ReadOnly: true}, {Host: warm.Dependencies.Host, Guest: warm.Dependencies.Guest, ReadOnly: true}}}
-			code, err := e.Run(t.Context(), worker, engine.Options{Preparation: &engine.Preparation{Image: image, Lease: warm.DependenciesLease, Stdout: &out, Stderr: &out}})
-			if err != nil || code != 0 || out.String() != "fixture-1.2.3\n" {
-				t.Fatalf("stable-path consumer: code %d err %v out %q", code, err, out.String())
+			if body, err := os.ReadFile(filepath.Join(resolve.TranscriptDir(home, r.Workdir), "worker-proof")); err != nil || string(body) != "transcript" {
+				t.Fatalf("worker transcript: %q %v", body, err)
 			}
 		})
 	}

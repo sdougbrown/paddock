@@ -17,44 +17,62 @@ var _ engine.Engine = (*Engine)(nil)
 
 // Run implements engine.Engine.
 func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code int, runErr error) {
-	if prep := o.Preparation; prep != nil && prep.Lease != nil {
-		defer func() { runErr = errors.Join(runErr, prep.Lease.Abort()) }()
+	prep, worker := o.Preparation, o.Worker
+	var lease engine.RuntimeLease
+	var image engine.Image
+	if prep != nil {
+		lease, image = prep.Lease, prep.Image
+	} else if worker != nil {
+		lease, image = worker.Lease, worker.Image
+	}
+	if lease != nil {
+		defer func() { runErr = errors.Join(runErr, lease.Abort()) }()
 	}
 	if err := e.defaults(); err != nil {
 		return 1, err
 	}
-	var hooksDir string
-	prep := o.Preparation
-	if prep != nil {
-		if prep.Lease == nil {
-			return 1, errors.New("preparation requires a lease")
+	if prep == nil && worker == nil {
+		return runstage.ContainerRun(ctx, p, o.Verify, e.containerOps(""))
+	}
+	if o.Verify || prep != nil && worker != nil || lease == nil || !config.ValidDigest(image.ID) || image.OS != "linux" || image.Arch != "amd64" {
+		return 1, errors.New("invalid leased Podman launch")
+	}
+	direct, err := e.forPreparation()
+	if err != nil {
+		return 1, err
+	}
+	e = &direct
+	if prep != nil && (prep.Stdout == nil || prep.Stderr == nil || p.Engine != config.EnginePodman || p.Phase != plan.PhaseSetup || len(p.Env) != 0 || p.Claude.Enabled || len(p.Claude.SeedFiles) != 0 || len(p.Claude.ManagedSettings) != 0 || (p.Network.Policy != initcfg.PolicyNone && p.Network.Policy != initcfg.PolicyAllowlist)) {
+		return 1, errors.New("invalid container preparation request")
+	}
+	if worker != nil {
+		if err = runstage.CheckWorkerPlan(e.Home, p); err != nil {
+			return 1, err
 		}
-		copy, err := e.forPreparation()
+		actual, err := e.PinnedImage(ctx, image.ID)
 		if err != nil {
 			return 1, err
 		}
-		e = &copy
-		stage, err := prep.Lease.Stage()
-		if err != nil {
-			return 1, err
+		if actual != image {
+			return 1, errors.New("prepared worker image or runtime no longer matches preparation")
 		}
-		hooksDir, err = os.MkdirTemp(stage, "hooks-")
-		if err != nil {
-			return 1, err
-		}
+	}
+	stage, err := lease.Stage()
+	if err != nil {
+		return 1, err
+	}
+	hooksDir, err := os.MkdirTemp(stage, "hooks-")
+	if err != nil {
+		return 1, err
 	}
 	ops := e.containerOps(hooksDir)
-	if prep := o.Preparation; prep != nil {
-		if o.Verify || prep.Lease == nil || prep.Stdout == nil || prep.Stderr == nil || !config.ValidDigest(prep.Image.ID) || prep.Image.OS != "linux" || prep.Image.Arch != "amd64" || p.Engine != config.EnginePodman || p.Phase != plan.PhaseSetup || len(p.Env) != 0 || p.Claude.Enabled || len(p.Claude.SeedFiles) != 0 || len(p.Claude.ManagedSettings) != 0 || (p.Network.Policy != initcfg.PolicyNone && p.Network.Policy != initcfg.PolicyAllowlist) {
-			return 1, errors.New("invalid container preparation request")
-		}
-		ops.Preparation = prep
-		ops.RunLeased = e.runLeased
-		ops.EnsureImages = func(context.Context, *plan.Plan) (string, string, string, error) {
-			return e.stageInit(prep.Image.ID)
-		}
+	ops.Preparation, ops.Worker = prep, worker
+	ops.TestImage = ""
+	ops.RunLeased = e.runLeased
+	ops.EnsureImages = func(context.Context, *plan.Plan) (string, string, string, error) {
+		return e.stageInit(image.ID)
 	}
-	return runstage.ContainerRun(ctx, p, o.Verify, ops)
+	return runstage.ContainerRun(ctx, p, false, ops)
 }
 
 // containerOps carries the podman CLI's shape into the shared container
@@ -111,6 +129,7 @@ func (e *Engine) containerOps(hooksDir string) runstage.ContainerOps {
 				Image:       s.Image,
 				Args:        s.Args,
 				Preparation: s.Preparation,
+				PinnedImage: s.PinnedImage,
 				NetworkNone: s.NetworkNone,
 				HooksDir:    hooksDir,
 			})

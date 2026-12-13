@@ -58,8 +58,8 @@ func (e *Engine) defaults() error {
 
 // Run implements engine.Engine.
 func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, error) {
-	if o.Preparation != nil {
-		return 1, errors.New("Apple container does not support executable preparation")
+	if o.Preparation != nil || o.Worker != nil {
+		return 1, errors.New("Apple container does not support prepared execution; use a direct rootless Podman profile")
 	}
 	if err := e.defaults(); err != nil {
 		return 1, err

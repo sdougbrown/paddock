@@ -36,6 +36,7 @@ type Prepared struct {
 	Versions            []plan.ToolVersion
 	// Pending leases remain with the caller through the mount/runtime handoff.
 	ToolsLease, DependenciesLease *Lease
+	image                         engine.Image
 }
 
 func (p Prepared) Close() error {
@@ -71,6 +72,7 @@ func (b Builder) Prepare(ctx context.Context, review *resolve.Review, refresh bo
 	if image.OS+"/"+image.Arch != p.Target || !config.ValidDigest(image.ID) || image.ABI == "" {
 		return result, errors.New("operator image target or identity does not match preparation")
 	}
+	result.image = image
 	id := Identity{Engine: p.Engine, OS: image.OS, Arch: image.Arch, ABI: image.ABI, Image: image.ID, Installer: p.MisePin}
 	encode := func(v any) string { data, _ := json.Marshal(v); return string(data) }
 	policy := encode([]any{p.Network.Policy, p.Network.Hosts, p.Limits})

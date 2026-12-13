@@ -40,8 +40,9 @@ type Config struct {
 	ProxyGID int        `json:"proxy_gid"`
 	Workdir  string     `json:"workdir"`
 	Argv     []string   `json:"argv"`
-	Env      []string   `json:"env,omitempty"`     // non-secret NAME=VALUE for the agent
-	Secrets  string     `json:"secrets,omitempty"` // guest path of secrets.env
+	Env      []string   `json:"env,omitempty"`       // non-secret NAME=VALUE for the agent
+	BinPaths []string   `json:"bin_paths,omitempty"` // validated prepared-worker paths
+	Secrets  string     `json:"secrets,omitempty"`   // guest path of secrets.env
 	Network  Network    `json:"network"`
 	Claude   ClaudeHome `json:"claude"`
 	Mounts   []Mount    `json:"mounts,omitempty"` // guest mounts, for the verify ro checks

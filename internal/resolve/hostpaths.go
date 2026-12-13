@@ -114,6 +114,15 @@ func CheckTrustMounts(home string, mounts []plan.Mount, writable ...string) erro
 	return checkStorageMounts(TrustRoot(home), "trust", "writable bind", sources)
 }
 
+// CheckWorkerTrustMounts refuses alternate exposure of the trust store.
+func CheckWorkerTrustMounts(home string, mounts []plan.Mount) error {
+	var hosts []string
+	for _, m := range mounts {
+		hosts = append(hosts, m.Host)
+	}
+	return checkStorageMounts(TrustRoot(home), "trust", "bind", hosts)
+}
+
 func checkStorageMounts(root, storageName, bindName string, hosts []string) error {
 	reserved, err := protectedPaths(root, true)
 	if err != nil {

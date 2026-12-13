@@ -310,13 +310,24 @@ func TestProjectBundleReview(t *testing.T) {
 		}
 		d := newDigest("paddock/botfiles-bundle")
 		d.tree(records)
-		put(t, filepath.Join(r.Root.Dir, "profiles", "dev.toml"), fmt.Sprintf("engine='podman'\ndefault_spec='generic'\n[botfiles.starter]\npath=%q\ndigest=%q\n", dir, d.sum()))
+		binding := fmt.Sprintf("path=%q\ndigest=%q\n", dir, d.sum())
+		put(t, filepath.Join(r.Root.Dir, "profiles", "dev.toml"), "engine='podman'\ndefault_spec='generic'\n[botfiles.starter]\n"+binding+"[botfiles.alias]\n"+binding)
 	}
 	bind(bundle)
 	shared, err := r.Resolve(o)
 	if err != nil || shared.Review.BlockedReason() != "" {
 		t.Fatalf("shared review: %v", err)
 	}
+	put(t, filepath.Join(ws, "paddock.toml"), "version=1\n[botfiles]\nbundle='alias'\n")
+	alias, err := r.Resolve(o)
+	if err != nil || alias.Review.BlockedReason() != "" {
+		t.Fatalf("alias review: %v", err)
+	}
+	const facet = "bundle, adapter and installer"
+	if alias.Review.Facets()[facet] == shared.Review.Facets()[facet] {
+		t.Fatal("changing only the binding name did not flag the bundle in review")
+	}
+	put(t, filepath.Join(ws, "paddock.toml"), "version=1\n[botfiles]\nbundle='starter'\n")
 	o.Adapter = "demo"
 	p, err = r.Resolve(o)
 	if err != nil {

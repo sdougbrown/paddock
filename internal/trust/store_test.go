@@ -19,6 +19,9 @@ func TestGrantAuthorization(t *testing.T) {
 		t.Skip("the executable prep candidate is linux/amd64")
 	}
 	home, ws, root := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.Chmod(home, 0700); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command("git", "-C", ws, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}

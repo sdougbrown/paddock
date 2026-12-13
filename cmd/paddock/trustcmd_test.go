@@ -34,6 +34,9 @@ func trustFixture(t *testing.T) (string, string, []string) {
 	}
 	t.Setenv("PADDOCK_CONFIG_DIR", root)
 	home := t.TempDir()
+	if err := os.Chmod(home, 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", home)
 	if out, err := exec.Command("git", "-C", ws, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)

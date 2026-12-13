@@ -122,14 +122,18 @@ func (r *Review) Facets() map[string]string {
 		}
 	}
 	if r.view.Requirements.Botfiles != nil {
-		add("bundle, adapter and installer", func(d digest) {
-			d.text(r.workerRecipe)
-			d.text(r.bundlePin)
-			d.text(r.view.Requirements.Botfiles.Adapter)
-			d.field('b', r.installer)
-		})
+		add("bundle, adapter and installer", r.writeBundle)
 	}
 	return out
+}
+
+func (r *Review) writeBundle(d digest) {
+	b := r.view.Requirements.Botfiles
+	d.text(r.workerRecipe)
+	d.text(b.Bundle)
+	d.text(b.Adapter)
+	d.text(r.bundlePin)
+	d.field('b', r.installer)
 }
 
 func (r *Review) Revalidate(fresh *Review) error {
@@ -206,11 +210,7 @@ func (r *Review) fingerprint() string {
 	}
 	d.present(req.Botfiles != nil)
 	if req.Botfiles != nil {
-		d.text(r.workerRecipe)
-		d.text(req.Botfiles.Bundle)
-		d.text(req.Botfiles.Adapter)
-		d.text(r.bundlePin)
-		d.field('b', r.installer)
+		r.writeBundle(d)
 	}
 	return d.sum()
 }

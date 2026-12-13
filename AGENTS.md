@@ -117,6 +117,11 @@ comparison — macOS resolves `/var` to `/private/var`.
   (`TestPodmanRealInit`, gated on `PADDOCK_PODMAN_TESTS=1`; set `PADDOCK_PODMAN_SUDO=1` when podman
   is reached through sudo). Changes to `internal/engine/podman`, the shared run loop, or
   `internal/guest/pinit` need a passing Linux run before merge.
+- Changes to project preparation or prepared-store masking also require a native Linux amd64 run
+  with rootless Podman, the local base image, Bubblewrap and the Linux x64 mise binary matching
+  `misePin` in `internal/prepare/mise.go`. Set `PADDOCK_TEST_MISE` to its absolute path and run
+  `env -u PADDOCK_PODMAN_SUDO PADDOCK_PREP_TESTS=1 go test -race -count=1 -timeout 5m -v ./internal/prepare -run 'TestProjectProvisionPodman|TestPreparedMaskNative'`.
+  `make container-test` runs the engine packages only.
 - The bwrap engine's real test runs on any Linux host with bubblewrap:
   `PADDOCK_BWRAP_TESTS=1 go test ./internal/engine/bwrap -run TestBwrapReal`. A change to the bwrap
   engine or the agent-state staging (`runstage`, `paddock-init` home layout) needs a passing run

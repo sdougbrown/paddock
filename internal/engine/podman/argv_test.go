@@ -3,11 +3,21 @@ package podman
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
+
+func TestPreparationExcludesHostAliases(t *testing.T) {
+	for _, offline := range []bool{true, false} {
+		args := (&Engine{}).runArgv(runSpec{Preparation: true, NetworkNone: offline})
+		if !slices.Contains(args, "--hosts-file=none") {
+			t.Errorf("offline=%t: preparation inherits host aliases", offline)
+		}
+	}
+}
 
 func TestRunArgvGolden(t *testing.T) {
 	tests := []struct {

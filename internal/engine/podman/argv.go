@@ -53,7 +53,7 @@ func (e *Engine) runArgv(s runSpec) []string {
 	}
 	if s.Preparation {
 		a = append(a, "--pull=never", "--http-proxy=false", "--image-volume=ignore", "--log-driver=none",
-			"--env-host=false", "--no-healthcheck", "--systemd=false", "--sdnotify=ignore",
+			"--env-host=false", "--hosts-file=none", "--no-healthcheck", "--systemd=false", "--sdnotify=ignore",
 			"--pid=private", "--ipc=private", "--uts=private", "--cgroupns=private", "--privileged=false")
 		if !s.NetworkNone {
 			a = append(a, "--network=bridge")

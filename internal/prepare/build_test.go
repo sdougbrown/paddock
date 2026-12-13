@@ -208,6 +208,76 @@ func checkWorkerProfile(t *testing.T, r *resolve.Resolution, companion string) m
 	return workerMounts
 }
 
+func TestFailedRefreshKeepsPreparedPair(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	r := fixtureReview(t, root, t.TempDir(), home, "mise.toml", manifest, "[setup]\ncommand=['true']\ninputs=[]\n", "", "")
+	calls, fault := 0, ""
+	b := Builder{Store: Store{Home: home}, Config: config.Root{Dir: root}}
+	b.Runtime = prepFake{run: func(p *plan.Plan, o engine.Options) (int, error) {
+		calls++
+		l := o.Preparation.Lease
+		stage, err := l.Stage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, err := ClaimRuntime(home, l.Runtime(), stage, p.Engine, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := owner.Activate(); err != nil {
+			t.Fatal(err)
+		}
+		if p.Mounts[len(p.Mounts)-1].Guest == plan.PrepSource {
+			const bin = "mise/installs/http-fixture/1.2.3"
+			m := p.Mounts[1]
+			if err := os.MkdirAll(filepath.Join(m.Host, bin), 0700); err != nil {
+				t.Fatal(err)
+			}
+			put(t, filepath.Join(m.Host, bin, "fixture"), fixtureBytes, 0700)
+			fmt.Fprintln(o.Preparation.Stdout, m.Guest+"/"+bin)
+		} else if fault == "unresolved" {
+			return 1, fmt.Errorf("runtime absence unknown")
+		} else if fault == "failed" {
+			return 1, owner.Complete()
+		}
+		return 0, owner.Complete()
+	}}
+	prepare := func(refresh bool) Prepared {
+		t.Helper()
+		p, err := b.Prepare(t.Context(), r.Review, refresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := prepare(false)
+	old := prepare(true)
+	if old.Tools.ID == first.Tools.ID || old.Dependencies.ID == first.Dependencies.ID {
+		t.Fatal("successful refresh did not replace both generations")
+	}
+	for _, fault = range []string{"failed", "unresolved"} {
+		if _, err := b.Prepare(t.Context(), r.Review, true); err == nil {
+			t.Fatal("failed setup published")
+		}
+		before := calls
+		if fault == "unresolved" {
+			report, err := b.Store.Collect(t.Context())
+			if err != nil || !strings.Contains(strings.Join(report.Kept, "\n"), old.Dependencies.ID+": refresh fallback") {
+				t.Fatalf("missing fallback: %v %v", report, err)
+			}
+			if _, err := b.Prepare(t.Context(), r.Review, true); err == nil || calls != before {
+				t.Fatal("refresh bypassed unresolved setup")
+			}
+		}
+		if warm := prepare(false); calls != before || warm.Tools.ID != old.Tools.ID || warm.Dependencies.ID != old.Dependencies.ID {
+			t.Fatal("lost the last working pair")
+		}
+	}
+}
+
 func TestPrepPlanAuthority(t *testing.T) {
 	root, home, ws := t.TempDir(), t.TempDir(), t.TempDir()
 	companion := t.TempDir()

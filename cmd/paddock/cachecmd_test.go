@@ -48,7 +48,7 @@ func TestCacheLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache("inspect", "tools", g.ID, "linux/amd64", "current", "in use")
+	cache("inspect", "tools", g.ID, "linux/amd64", "current", "in use: pending hold")
 	cache("gc", "kept", g.ID)
 	if err := pin.Close(); err != nil {
 		t.Fatal(err)

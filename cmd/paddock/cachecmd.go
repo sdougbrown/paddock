@@ -63,11 +63,8 @@ func cacheSummary(ctx context.Context, store prepare.Store, action string) (text
 		} else {
 			out.WriteString(", not selected for reuse")
 		}
-		if e.InUse {
-			out.WriteString(", in use")
-		}
-		if e.Unknown {
-			out.WriteString(", teardown unknown")
+		if e.Retained != "" {
+			out.WriteString(", in use: " + e.Retained)
 		}
 		out.WriteByte('\n')
 	}

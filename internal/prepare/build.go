@@ -77,6 +77,15 @@ func (b Builder) Prepare(ctx context.Context, review *resolve.Review, refresh bo
 	encode := func(v any) string { data, _ := json.Marshal(v); return string(data) }
 	policy := encode([]any{p.Network.Policy, p.Network.Hosts, p.Limits})
 	key := ToolKey(id, policy, encode([]string{p.Manifest, string(p.Mise)}), string(p.Lock), encode(artifacts))
+	var pair *pairedRefresh
+	if refresh && len(artifacts) != 0 && len(p.Argv) != 0 {
+		pair = &pairedRefresh{}
+		defer func() {
+			if pair.lock != nil {
+				pair.lock.Close()
+			}
+		}()
+	}
 	defer func() {
 		if err != nil {
 			// A visible catalog commit may return a pin with an error. Do not
@@ -92,7 +101,7 @@ func (b Builder) Prepare(ctx context.Context, review *resolve.Review, refresh bo
 		}
 	}()
 	if len(artifacts) != 0 {
-		result.Tools, result.ToolsLease, err = b.Store.Ensure(ctx, key, refresh, p.Engine, func(g Generation, l *Lease) ([]string, error) {
+		result.Tools, result.ToolsLease, err = b.Store.ensure(ctx, key, refresh, p.Engine, pair, func(g Generation, l *Lease) ([]string, error) {
 			stage, err := l.Stage()
 			if err != nil {
 				return nil, err
@@ -130,7 +139,7 @@ func (b Builder) Prepare(ctx context.Context, review *resolve.Review, refresh bo
 	if len(p.Argv) != 0 {
 		tools := result.Tools
 		dep := DependencyKey(key, p.Scope, p.Snapshot, encode(p.Argv), tools.ID)
-		result.Dependencies, result.DependenciesLease, err = b.Store.Ensure(ctx, dep, refresh, p.Engine, func(g Generation, l *Lease) ([]string, error) {
+		result.Dependencies, result.DependenciesLease, err = b.Store.ensure(ctx, dep, refresh, p.Engine, pair, func(g Generation, l *Lease) ([]string, error) {
 			stage, err := l.Stage()
 			if err != nil {
 				return nil, err

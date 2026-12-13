@@ -178,7 +178,7 @@ func (c *catalog) valid() bool {
 			return false
 		}
 		switch g.Status {
-		case "building", "ready", "failed", "deleting":
+		case "building", "candidate", "ready", "failed", "deleting":
 		default:
 			return false
 		}
@@ -305,6 +305,17 @@ func (s Store) acquire(ctx context.Context, root *os.Root, engine string, keys [
 // lease atomically with publication, so GC cannot win in the handoff gap.
 // A lease returned with ErrCommitUncertain has the same release rule as Acquire.
 func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string, build func(Generation, *Lease) ([]string, error)) (Generation, *Lease, error) {
+	return s.ensure(ctx, key, refresh, engine, nil, build)
+}
+
+// A paired refresh holds the tool lock through setup. Only the dependency
+// commit can make the validated candidate and its matching output current.
+type pairedRefresh struct {
+	lock *os.File
+	tool string
+}
+
+func (s Store) ensure(ctx context.Context, key Key, refresh bool, engine string, pair *pairedRefresh, build func(Generation, *Lease) ([]string, error)) (Generation, *Lease, error) {
 	if !hexName(key.sum, 64) || engine == "" || build == nil {
 		return Generation{}, nil, errors.New("invalid prepared build request")
 	}
@@ -317,7 +328,11 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 	if err != nil {
 		return Generation{}, nil, err
 	}
-	defer f.Close()
+	if pair != nil && key.kind == Tools {
+		pair.lock = f
+	} else {
+		defer f.Close()
+	}
 	if !refresh {
 		gs, l, err := s.acquire(ctx, root, engine, []Key{key})
 		if l != nil {
@@ -333,13 +348,16 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 	err = s.transact(ctx, root, func(c *catalog) error {
 		if refresh {
 			for _, allocated := range c.Generations {
-				if allocated.Key == key.sum && allocated.Status == "building" {
+				tool := c.Generations[allocated.Tool]
+				if allocated.Status == "building" && (allocated.Key == key.sum || tool.Status == "candidate" && tool.Key == key.sum) {
 					return errors.New("prepared refresh blocked by unresolved build")
 				}
 			}
 		}
 		if g.Tool != "" {
-			if tool := c.Generations[g.Tool]; tool.Kind != Tools || tool.Status != "ready" {
+			tool := c.Generations[g.Tool]
+			if tool.Kind != Tools || (pair == nil && tool.Status != "ready") ||
+				(pair != nil && (pair.tool != g.Tool || tool.Status != "candidate")) {
 				return ErrMiss
 			}
 		}
@@ -382,7 +400,19 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 		ok := buildErr == nil && lr.Phase == active && lr.Absent
 		if ok {
 			g.Status, g.Bins = "ready", slices.Clone(bins)
-			c.Current[key.sum] = id
+			if pair != nil && key.kind == Tools {
+				g.Status, pair.tool = "candidate", id
+			} else {
+				if pair != nil {
+					tool := c.Generations[pair.tool]
+					if tool.Status != "candidate" || pair.tool != g.Tool {
+						return errors.New("prepared tool candidate changed during setup")
+					}
+					tool.Status = "ready"
+					c.Generations[pair.tool], c.Current[tool.Key] = tool, pair.tool
+				}
+				c.Current[key.sum] = id
+			}
 			c.Leases[usage] = leaseRecord{Phase: pending, Engine: engine, Generations: []string{id}}
 		} else {
 			g.Status = "failed"
@@ -395,7 +425,7 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 		c.Leases[id] = lr
 		return nil
 	})
-	if g.Status == "ready" && errors.Is(err, ErrCommitUncertain) {
+	if (g.Status == "ready" || g.Status == "candidate") && errors.Is(err, ErrCommitUncertain) {
 		return s.generation(id, g), &Lease{s, usage}, err
 	}
 	if err = errors.Join(buildErr, err); err != nil {
@@ -428,7 +458,7 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 			if l.Phase == closed {
 				ids = append(ids, id)
 			} else {
-				report.Kept = append(report.Kept, fmt.Sprintf("%s: %s lease; teardown not committed", runtimeName(id), l.Phase))
+				report.Kept = append(report.Kept, fmt.Sprintf("%s: %s lease; %s", runtimeName(id), l.Phase, l.reason()))
 			}
 		}
 		return nil
@@ -454,28 +484,13 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 	for _, kind := range []Kind{Dependencies, Tools} {
 		remove := map[string]generationRecord{}
 		if err = s.transact(ctx, root, func(c *catalog) error {
-			pins := map[string]bool{}
-			for _, l := range c.Leases {
-				if l.Phase != closed {
-					for _, id := range l.Generations {
-						pins[id] = true
-					}
-				}
-			}
-			for _, g := range c.Generations {
-				if g.Status == "building" {
-					pins[c.Current[g.Key]] = true
-				}
-				if g.Tool != "" {
-					pins[g.Tool] = true
-				}
-			}
+			pins := c.retention()
 			for id, g := range c.Generations {
 				if g.Kind != kind {
 					continue
 				}
-				if pins[id] || g.Status == "building" {
-					report.Kept = append(report.Kept, id+": pinned or build not finalized")
+				if reason := pins[id]; reason != "" {
+					report.Kept = append(report.Kept, id+": "+reason)
 					continue
 				}
 				g.Status = "deleting"

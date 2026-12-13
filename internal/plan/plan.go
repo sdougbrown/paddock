@@ -18,6 +18,7 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
+	Instance  *InstancePlan `json:"instance,omitempty"`
 	Project   *ProjectPlan  `json:"project,omitempty"`
 	Tools     *ToolsPlan    `json:"tools,omitempty"`
 	Profile   string        `json:"profile"`
@@ -36,6 +37,14 @@ type Plan struct {
 	Botfiles  *BotfilesPlan `json:"botfiles,omitempty"`
 	Setup     *SetupPlan    `json:"setup,omitempty"`
 	Argv      []string      `json:"argv"`
+}
+
+type InstancePlan struct {
+	Key              string `json:"key"`
+	AllowSharedWrite bool   `json:"allow_shared_write,omitempty"`
+	IdleTTL          string `json:"idle_ttl,omitempty"`
+	Writable         bool   `json:"writable,omitempty"`
+	Fingerprint      string `json:"fingerprint"`
 }
 
 type BotfilesPlan struct {

@@ -19,6 +19,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine/docker"
 	"github.com/sdougbrown/paddock/internal/engine/podman"
 	"github.com/sdougbrown/paddock/internal/guest/pinit"
+	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/resolve"
 )
@@ -68,6 +69,7 @@ Operational failures exit 1; usage errors exit 2.`,
 			newPlanCmd(),
 			newRunCmd(),
 			newSetupCmd(),
+			newInstanceCmd(),
 			newTrustCmd(),
 			newVersionCmd(),
 		},
@@ -88,11 +90,10 @@ type paddockAdapter struct{}
 // diagnostic.
 func (paddockAdapter) ErrorResult(command string, err error) any { return nil }
 
-// Write writes plan JSON when the handler resolved a plan; other results
-// print as their version line.
+// Write emits plans and instance listings as JSON and versions as text.
 func (paddockAdapter) Write(w io.Writer, result any) error {
 	switch r := result.(type) {
-	case *plan.Plan:
+	case *plan.Plan, []instance.Status:
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
@@ -179,6 +180,7 @@ func newPlanCmd() *clicontract.Command {
 				Workspace: inv.Flags["workspace"],
 				Phase:     inv.Flags["phase"],
 				Adapter:   inv.Flags["adapter"],
+				Instance:  inv.Flags["instance"],
 				Engine:    inv.Flags["engine"],
 				Argv:      inv.Args,
 			}
@@ -189,7 +191,7 @@ func newPlanCmd() *clicontract.Command {
 			return p, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, adapterFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
+	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
 	planFlagDecls(cmd)
 	return cmd
 }
@@ -219,6 +221,7 @@ func newRunCmd() *clicontract.Command {
 				Workspace: inv.Flags["workspace"],
 				Phase:     "run",
 				Adapter:   inv.Flags["adapter"],
+				Instance:  inv.Flags["instance"],
 				Engine:    inv.Flags["engine"],
 				Argv:      inv.Args,
 			}
@@ -240,7 +243,7 @@ func newRunCmd() *clicontract.Command {
 			return nil, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, adapterFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
+	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
 	planFlagDecls(cmd)
 	return cmd
 }

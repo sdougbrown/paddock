@@ -47,6 +47,32 @@ func TestResolveRoot(t *testing.T) {
 	}
 }
 
+func TestInstanceConfig(t *testing.T) {
+	for _, ttl := range []string{"10m", "0s", "-1s", "bad"} {
+		r := writeRoot(t, map[string]string{"profiles/p.toml": "[instance]\nallow_shared_write=true\nidle_ttl='" + ttl + "'"})
+		p, err := r.LoadProfile("p")
+		if ttl == "bad" || ttl == "-1s" {
+			if err == nil || !strings.Contains(err.Error(), "instance.idle_ttl") {
+				t.Errorf("%s: %v", ttl, err)
+			}
+			continue
+		}
+		if err != nil || !p.Instance.AllowSharedWrite || p.Instance.IdleTTL != ttl {
+			t.Errorf("%s: %v, %v", ttl, p, err)
+		}
+	}
+	for _, key := range []string{"a.B_0-9", strings.Repeat("x", 64)} {
+		if !ValidInstanceKey(key) {
+			t.Errorf("rejected %q", key)
+		}
+	}
+	for _, key := range []string{"", ".a", "a..b", "a/b", "a b", strings.Repeat("x", 65)} {
+		if ValidInstanceKey(key) {
+			t.Errorf("accepted %q", key)
+		}
+	}
+}
+
 func TestLoadProfile(t *testing.T) {
 	const ok = `engine = "apple-container"
 [workspace]

@@ -93,6 +93,9 @@ const OrphanStopGrace = 2
 // chain, watchdog, supervision, and exit-code propagation. The runtime's
 // shape comes from ops; the sequence is shared.
 func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerOps) (int, error) {
+	if p.Instance != nil {
+		return 1, fmt.Errorf("shared instances (--instance %q) are not yet supported on %s", p.Instance.Key, ops.EngineName)
+	}
 	if p.Engine != "" && p.Engine != ops.EngineName {
 		return 1, fmt.Errorf("plan engine %q is not %s", p.Engine, ops.EngineName)
 	}

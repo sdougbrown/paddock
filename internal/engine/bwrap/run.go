@@ -16,6 +16,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/initcfg"
+	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
@@ -167,8 +168,28 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
+	var lease *instance.Lease
+	if ip := p.Instance; ip != nil {
+		spec := instance.SpecFromPlan(p)
+		if spec.Writable && !ip.AllowSharedWrite {
+			return 1, fmt.Errorf("instance %q: shared instances are read-only by default", ip.Key)
+		}
+		store := instance.Store{StateRoot: e.StateRoot}
+		lease, err = store.Acquire(ip.Key, spec, ip.IdleTTL, name, instance.RuntimeOps{})
+		if err != nil {
+			return 1, err
+		}
+		defer lease.Release(instance.RuntimeOps{})
+	}
 	if err := cmd.Start(); err != nil {
 		return 1, fmt.Errorf("bwrap: %w", err)
+	}
+	if lease != nil {
+		if err := lease.WritePID(cmd.Process.Pid); err != nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+			return 1, err
+		}
 	}
 	// From here the child is the run's process: the supervisor may deliver
 	// signals to it and kill it on escalation.

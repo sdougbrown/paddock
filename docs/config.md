@@ -63,6 +63,27 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 
 Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt/paddock`, `/run/paddock`, `/run/paddock-secrets`, or `/run/paddock-log`. The engine also reserves its transcript and managed user-settings mount paths. Do not assume a read-only mount makes other mounts read-only.
 
+## Shared instances
+
+`plan --instance <key>` shows the compatibility fingerprint. `run --instance <key>`
+starts or joins a group of bwrap workers with the same profile, workspace, mounts,
+image, Claude settings, network, limits and tools. Commands and homes stay private;
+workspace edits are visible to all workers. Setup does not accept `--instance`.
+Keys start with an ASCII letter or digit, may also contain `.`, `_` and `-`, and
+must not contain `..` or exceed 64 bytes.
+
+```toml
+[instance]
+allow_shared_write = false
+idle_ttl = "0s"
+```
+
+Set `allow_shared_write = true` to permit writable mounts, including named workspaces.
+`idle_ttl` is a non-negative Go duration (for example `5m`). It keeps the contract,
+not a process, after the last worker exits. Expiry is checked on join or listing.
+Use `paddock instance ls` for JSON status and `paddock instance stop <key>` or
+`paddock instance stop --all` to signal workers and remove state.
+
 ## Portable Botfiles
 
 Point a profile at the [example layout](../examples/botfiles/README.md):

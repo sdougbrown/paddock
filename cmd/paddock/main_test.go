@@ -113,8 +113,8 @@ func TestPlanCommandEngineFlag(t *testing.T) {
 	}
 
 	stdout.Reset()
-	code = run([]string{"plan", "--profile", "auto", "--spec", "afresh", "--workspace", ws, "--engine", "docker"}, &stdout, &stderr)
-	if code == 0 || !strings.Contains(stderr.String(), "--engine") || !strings.Contains(stderr.String(), "docker") {
+	code = run([]string{"plan", "--profile", "auto", "--spec", "afresh", "--workspace", ws, "--engine", "containerd"}, &stdout, &stderr)
+	if code == 0 || !strings.Contains(stderr.String(), "--engine") || !strings.Contains(stderr.String(), "containerd") {
 		t.Errorf("bad --engine: exit %d, stderr %q", code, stderr.String())
 	}
 

@@ -79,12 +79,13 @@ type ProfileClaude struct {
 const (
 	EngineAppleContainer = "apple-container"
 	EnginePodman         = "podman"
+	EngineDocker         = "docker"
 	EngineBwrap          = "bwrap"
 	EngineAuto           = "auto"
 )
 
 // engines lists the concrete engine names.
-var engines = []string{EngineAppleContainer, EnginePodman, EngineBwrap}
+var engines = []string{EngineAppleContainer, EnginePodman, EngineDocker, EngineBwrap}
 
 // Engines returns the concrete engine names, not including EngineAuto.
 func Engines() []string { return slices.Clone(engines) }

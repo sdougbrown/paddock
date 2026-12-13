@@ -28,6 +28,9 @@ container-test:
 	@if command -v podman >/dev/null 2>&1; then \
 		PADDOCK_PODMAN_TESTS=1 PADDOCK_BUILD_TESTS=1 go test -race -count=1 ./internal/engine/podman; \
 	else echo "podman not found; skipping the podman container tests"; fi
+	@if command -v docker >/dev/null 2>&1; then \
+		PADDOCK_DOCKER_TESTS=1 PADDOCK_BUILD_TESTS=1 go test -race -count=1 ./internal/engine/docker; \
+	else echo "docker not found; skipping the docker container tests"; fi
 
 vet:
 	go vet ./...

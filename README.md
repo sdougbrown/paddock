@@ -1,7 +1,7 @@
 # paddock
 
-Run one command in an Apple `container` VM, rootless Podman container or bubblewrap namespace.
-Existing rootful Podman use remains available with explicit `PADDOCK_PODMAN_SUDO=1`.
+Run one command in an Apple `container` VM, a rootless Podman or Docker container, or a bubblewrap
+namespace. Existing rootful Podman use remains available with explicit `PADDOCK_PODMAN_SUDO=1`.
 
 **Claude Code is opt-in.** If you relied on the bundled CLI or host transcript sharing, add `[claude]` to your profile. An empty table is enough. Specs with `claude.managed_settings` enable the CLI without granting host transcript access. See [Claude Code state](docs/config.md#claude-code-state) and the [portable configuration starter](examples/botfiles/README.md).
 
@@ -30,7 +30,7 @@ The binaries are not notarized. `gh` and `curl` downloads carry no quarantine at
 
 ## Commands
 
-`plan`, `run`, and `setup` take `--profile <name>` (required), `--spec <ref>` (otherwise selected from Git origin or the profile default), `--workspace <dir>` (default: current directory), and `--engine <name>` (override the sandbox engine: `apple-container`, `podman`, or `bwrap`; otherwise the profile's `engine`, `PADDOCK_ENGINE`, or the host default). Put flags before `--` and the command.
+`plan`, `run`, and `setup` take `--profile <name>` (required), `--spec <ref>` (otherwise selected from Git origin or the profile default), `--workspace <dir>` (default: current directory), and `--engine <name>` (override the sandbox engine: `apple-container`, `podman`, `docker`, or `bwrap`; otherwise the profile's `engine`, `PADDOCK_ENGINE`, or the host default). Put flags before `--` and the command.
 
 - `paddock plan [flags] [-- command ...]` prints the resolved plan as JSON. `--phase run|setup` defaults to `run`; a setup plan takes no command.
 - `paddock run [flags] -- command ...` starts the command. `--verify` runs isolation checks instead and takes no command.

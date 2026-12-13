@@ -233,7 +233,15 @@ func TestPrepPlanAuthority(t *testing.T) {
 					}
 				}
 				l := o.Preparation.Lease
-				for _, op := range []func() error{func() error { return l.Arm("ready") }, l.Activate, l.Settle, l.ConfirmAbsent} {
+				stage, err := l.Stage()
+				if err != nil {
+					return 1, err
+				}
+				owner, err := ClaimRuntime(home, l.Runtime(), stage, p.Engine, "ready")
+				if err != nil {
+					return 1, err
+				}
+				for _, op := range []func() error{owner.Activate, owner.Complete} {
 					if err := op(); err != nil {
 						return 1, err
 					}

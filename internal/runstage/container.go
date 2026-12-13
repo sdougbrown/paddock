@@ -30,9 +30,9 @@ type Finisher interface{ Finish() }
 type ContainerOps struct {
 	// EngineName is the plan engine this runtime serves; the plan check and
 	// the start error name it.
-	EngineName    string
-	Preparation   *engine.Preparation
-	ConfirmAbsent func(name string) error
+	EngineName  string
+	Preparation *engine.Preparation
+	RunLeased   func(context.Context, string, string, *exec.Cmd) (int, error)
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
 	// ClientEnv overrides host runtime settings, never the guest environment.
@@ -99,7 +99,7 @@ const OrphanStopGrace = 2
 // ContainerRun runs a container-engine plan to completion: staging, image
 // chain, watchdog, supervision, and exit-code propagation. The runtime's
 // shape comes from ops; the sequence is shared.
-func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerOps) (result int, runErr error) {
+func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerOps) (int, error) {
 	if p.Engine != "" && p.Engine != ops.EngineName {
 		return 1, fmt.Errorf("plan engine %q is not %s", p.Engine, ops.EngineName)
 	}
@@ -163,15 +163,9 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		return 1, err
 	}
 	var wd Finisher
-	var leased interface {
-		Identity() string
-		Abandon()
-	}
-	settled := false
+	handedOff := false
 	defer func() {
-		if leased != nil && (!settled || !finishPreparation(prep.Lease, ops.ConfirmAbsent)) {
-			leased.Abandon()
-			runErr = errors.Join(runErr, errors.New("preparation teardown not proven"))
+		if handedOff {
 			return
 		}
 		dirs.Remove()
@@ -179,21 +173,10 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 			wd.Finish()
 		}
 	}()
-	if wd, err = ops.Watchdog(name, dirs); err != nil {
-		return 1, err
-	}
-	if prep != nil {
-		owner, ok := wd.(interface {
-			Identity() string
-			Abandon()
-		})
-		if !ok {
-			return 1, errors.New("preparation watchdog lacks ownership handshake")
-		}
-		if err = prep.Lease.Arm(owner.Identity()); err != nil {
+	if ops.RunLeased == nil {
+		if wd, err = ops.Watchdog(name, dirs); err != nil {
 			return 1, err
 		}
-		leased, settled = owner, true
 	}
 
 	layout := MountLayout{Dirs: dirs, BinDir: binDir, TranscriptDir: tdir}
@@ -256,17 +239,14 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
-	if err := cmd.Start(); err != nil {
-		return 1, fmt.Errorf("%s: %w", ops.RunLabel, err)
-	}
-	var activeErr error
-	if prep != nil {
-		settled = false
-		activeErr = prep.Lease.Activate()
-		if activeErr != nil {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithCancel(ctx)
-			cancel()
+	signalCtx := ctx
+	if ops.RunLeased != nil {
+		// The watchdog owns cancellation/teardown; only forward explicit
+		// signals on this side, preserving the existing guest signal queue.
+		signalCtx = context.WithoutCancel(ctx)
+	} else {
+		if err := cmd.Start(); err != nil {
+			return 1, fmt.Errorf("%s: %w", ops.RunLabel, err)
 		}
 	}
 
@@ -286,7 +266,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 			Debugf:           ops.Debugf,
 			SignalQueued:     ops.SignalQueued,
 		})
-		sup.ForwardSignals(ctx, name, sigs, done)
+		sup.ForwardSignals(signalCtx, name, sigs, done)
 	}()
 	if secrets != nil {
 		wg.Add(1)
@@ -301,22 +281,15 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		}()
 	}
 
-	waitErr := cmd.Wait()
-	close(done)
-	wg.Wait()
-	if prep != nil {
-		// An interrupted client is not proof that its runtime is gone.
-		settled = waitErr == nil
-		if exitErr, ok := waitErr.(*exec.ExitError); ok {
-			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
-				settled = ws.Exited()
-			}
-		}
-	}
-	if activeErr != nil {
-		return 1, activeErr
+	join := func() { close(done); wg.Wait() }
+	if ops.RunLeased != nil {
+		defer join()
+		handedOff = true
+		return ops.RunLeased(ctx, name, ops.StateRoot, cmd)
 	}
 
+	waitErr := cmd.Wait()
+	join()
 	code, err := ExitCode(waitErr)
 	if err != nil {
 		return 1, err
@@ -329,8 +302,4 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		}
 	}
 	return code, nil
-}
-
-func finishPreparation(lease engine.PreparationLease, absent func(string) error) bool {
-	return lease.Settle() == nil && absent(lease.Runtime()) == nil && lease.ConfirmAbsent() == nil
 }

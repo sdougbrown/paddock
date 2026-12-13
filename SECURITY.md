@@ -139,6 +139,15 @@ automation and approve a reviewed digest explicitly if unattended authorization 
 
 13. **The bwrap engine's settings enforcement is scope-bounded.** The container engines write managed settings at the system scope (`/etc/claude-code/managed-settings.json`), which Claude Code puts above every project-scope file. The bwrap engine cannot write there (the host rootfs is read-only and the engine runs unprivileged), so it pins the managed settings read-only over the user-scope path and over any project-scope settings files that exist in the workspace at staging time. An agent that *creates* a project-scope settings file mid-run cannot change the current run's policy (settings load at startup), but the created file can influence a later run in the same workspace. Remove the created file, or run untrusted workspaces on a container engine.
 
+14. **An unproven leased teardown retains its pins and staging.** Internal rootless Podman
+   preparation hands its start client to a watchdog before launch. An early missing-container
+   response cannot end cleanup while that client might still start it. The watchdog waits for
+   settlement before checking exact container absence. If the watchdog dies, or settlement or
+   absence cannot be established, garbage collection keeps the allocation; this is not a
+   guarantee that the runtime stopped. An orphaned build with committed teardown proofs still
+   needs store recovery to retire its unpublished output. There is no automatic idle lease
+   owner: any future idle holder must keep its pins until it proves it can no longer use them.
+
 ## Notes on the network policy
 
 - DNS is permitted only from the proxy uid. The agent's lookups cannot reach a resolver, so a name

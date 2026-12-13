@@ -54,9 +54,9 @@ func PreflightRun(p *plan.Plan, home, stateRoot, reservedName string, check func
 	return name, transcript, nil
 }
 
-func CreateRunDirs(stateRoot, name string) (RunDirs, error) {
+func RunDirectories(stateRoot, name string) RunDirs {
 	root := RunRoot(stateRoot, name)
-	d := RunDirs{
+	return RunDirs{
 		Root:    root,
 		State:   filepath.Join(root, "state"),
 		Secrets: filepath.Join(root, "secrets"),
@@ -65,6 +65,11 @@ func CreateRunDirs(stateRoot, name string) (RunDirs, error) {
 		// gets a directory of its own.
 		Settings: filepath.Join(root, "settings"),
 	}
+}
+
+func CreateRunDirs(stateRoot, name string) (RunDirs, error) {
+	d := RunDirectories(stateRoot, name)
+	root := d.Root
 	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
 		return RunDirs{}, err
 	}

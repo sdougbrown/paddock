@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 	if d, err := time.ParseDuration(os.Getenv("HELPER_WATCHDOG_RETRY")); err == nil {
 		watchdogRetry = d
 	}
-	if code, handled := Dispatch(os.Args[1:]); handled {
+	if code, handled := Dispatch(os.Args[1:], nil); handled {
 		os.Exit(code)
 	}
 	os.Exit(m.Run())

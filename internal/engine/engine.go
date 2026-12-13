@@ -28,11 +28,17 @@ type Preparation struct {
 type PreparationLease interface {
 	Runtime() string
 	Stage() (string, error)
-	Arm(owner string) error
-	Activate() error
-	Settle() error
-	ConfirmAbsent() error
+	// Abort closes an unused worker lease only if no watchdog claimed it.
+	Abort() error
 }
+
+// RuntimeOwner is the watchdog's authority over one claimed runtime.
+type RuntimeOwner interface {
+	Activate() error
+	Complete() error
+}
+
+type ClaimRuntime func(home, runtime, stage, engine, owner string) (RuntimeOwner, error)
 
 // Engine runs one plan to completion.
 type Engine interface {

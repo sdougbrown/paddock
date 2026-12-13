@@ -20,6 +20,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine/podman"
 	"github.com/sdougbrown/paddock/internal/guest/pinit"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/prepare"
 	"github.com/sdougbrown/paddock/internal/resolve"
 	"github.com/sdougbrown/paddock/internal/trust"
 )
@@ -34,7 +35,7 @@ func main() {
 	if code, handled := applecontainer.Dispatch(os.Args[1:]); handled {
 		os.Exit(code)
 	}
-	if code, handled := podman.Dispatch(os.Args[1:]); handled {
+	if code, handled := podman.Dispatch(os.Args[1:], prepare.ClaimRuntime); handled {
 		os.Exit(code)
 	}
 	os.Exit(clicontract.Run(app(), paddockAdapter{}, os.Args[1:], os.Stdout, os.Stderr))

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -21,9 +22,12 @@ const WatchdogCommand = "__watchdog-podman"
 // them itself. When they start with WatchdogCommand, Dispatch runs the
 // watchdog and returns its exit code with handled true; otherwise it
 // returns handled false and the program carries on.
-func Dispatch(args []string) (code int, handled bool) {
+func Dispatch(args []string, claim engine.ClaimRuntime) (code int, handled bool) {
 	if len(args) == 0 || args[0] != WatchdogCommand {
 		return 0, false
+	}
+	if len(args) > 1 && args[1] == "leased" {
+		return runLeasedWatchdog(args[2:], claim), true
 	}
 	return RunWatchdog(args[1:]), true
 }
@@ -57,7 +61,10 @@ func RunWatchdog(args []string) int {
 	if len(args) < 4 {
 		return 2
 	}
-	e := &Engine{Bin: args[0], Sudo: args[1] == "sudo", preparation: args[1] == "prep"}
+	if args[1] != "-" && args[1] != "sudo" {
+		return 2
+	}
+	e := &Engine{Bin: args[0], Sudo: args[1] == "sudo"}
 	name, root, dirs := args[2], args[3], args[4:]
 	// Only a pipe from startWatchdog may trigger cleanup: anything else on
 	// fd 3, such as /dev/null, would read as EOF at once.
@@ -103,31 +110,29 @@ func RunWatchdog(args []string) int {
 // the removable directories as the watchdog's tail arguments. The handshake
 // lives in runstage.
 func (e *Engine) startWatchdog(name string, d runstage.RunDirs) (*runstage.WatchdogHandle, error) {
-	return e.startWatchdogWithCleanup(name, d, true)
+	exe, entry, err := e.watchdogEntry()
+	if err != nil {
+		return nil, err
+	}
+	marker := "-"
+	if e.Sudo {
+		marker = "sudo"
+	}
+	tail := append([]string{e.bin(), marker, name, d.Root}, d.Removable()...)
+	return runstage.StartWatchdog(exe, entry, tail)
 }
 
-func (e *Engine) startWatchdogWithCleanup(name string, d runstage.RunDirs, clean bool) (*runstage.WatchdogHandle, error) {
+func (e *Engine) watchdogEntry() (string, []string, error) {
 	exe := e.selfExe
 	if exe == "" {
 		var err error
 		if exe, err = os.Executable(); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 	}
 	entry := e.watchdogArgs
 	if entry == nil {
 		entry = []string{WatchdogCommand}
 	}
-	marker := "-"
-	if e.Sudo {
-		marker = "sudo"
-	}
-	if e.preparation {
-		marker = "prep"
-	}
-	tail := []string{e.bin(), marker, name, d.Root}
-	if clean {
-		tail = append(tail, d.Removable()...)
-	}
-	return runstage.StartWatchdog(exe, entry, tail)
+	return exe, entry, nil
 }

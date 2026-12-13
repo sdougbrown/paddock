@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+
+	"github.com/sdougbrown/paddock/internal/engine"
 )
 
 const (
@@ -90,10 +92,51 @@ func (l *Lease) Stage() (string, error) {
 	return filepath.Join(l.store.path(), name), nil
 }
 
-// Arm records the watchdog's identity after ACK, before a start can be issued.
+// ClaimRuntime binds the exact pending lease before the watchdog sends ACK.
+func ClaimRuntime(home, runtime, stage, name, owner string) (engine.RuntimeOwner, error) {
+	l, err := (Store{Home: home}).OpenLease(runtime)
+	if err != nil {
+		return nil, err
+	}
+	if stage != filepath.Join(l.store.path(), "staging", l.id) || owner == "" {
+		return nil, errors.New("invalid prepared runtime staging or owner")
+	}
+	if err = l.arm(owner, name); err != nil {
+		return nil, err
+	}
+	return runtimeOwner{l, owner}, nil
+}
+
+type runtimeOwner struct {
+	lease *Lease
+	owner string
+}
+
+func (o runtimeOwner) Activate() error { return o.lease.activate(o.owner) }
+
+// Complete commits both proofs together. The builder still owns build
+// publication or failure, so the watchdog never waits on the key lock.
+func (o runtimeOwner) Complete() error {
+	return o.lease.update(func(r *leaseRecord) error {
+		if r.Watchdog != o.owner || r.Settled {
+			return errors.New("prepared runtime already completed or not owned")
+		}
+		r.Settled, r.Absent = true, true
+		if !r.Build {
+			r.Phase = closed
+		}
+		return nil
+	})
+}
+
+// Arm records the watchdog identity for explicit store-level lifecycle callers.
 func (l *Lease) Arm(owner string) error {
+	return l.arm(owner, "")
+}
+
+func (l *Lease) arm(owner, name string) error {
 	return l.update(func(r *leaseRecord) error {
-		if owner == "" || r.Phase != pending || r.Watchdog != "" {
+		if owner == "" || r.Phase != pending || r.Watchdog != "" || (name != "" && r.Engine != name) {
 			return errors.New("prepared lease cannot be armed")
 		}
 		r.Watchdog = owner
@@ -103,8 +146,12 @@ func (l *Lease) Arm(owner string) error {
 
 // Activate records an acknowledgement that the start client started.
 func (l *Lease) Activate() error {
+	return l.activate("")
+}
+
+func (l *Lease) activate(owner string) error {
 	return l.update(func(r *leaseRecord) error {
-		if r.Phase != pending || r.Watchdog == "" || r.Settled {
+		if r.Phase != pending || r.Watchdog == "" || r.Settled || (owner != "" && r.Watchdog != owner) {
 			return errors.New("prepared lease cannot be activated")
 		}
 		r.Phase = active
@@ -133,6 +180,14 @@ func (l *Lease) ConfirmAbsent() error {
 }
 
 func (l *Lease) Close() error {
+	return l.close(false)
+}
+
+func (l *Lease) Abort() error {
+	return l.close(true)
+}
+
+func (l *Lease) close(unclaimedOnly bool) error {
 	root, err := l.store.open()
 	if err != nil {
 		return err
@@ -141,6 +196,9 @@ func (l *Lease) Close() error {
 	return l.store.transact(context.Background(), root, func(c *catalog) error {
 		r, ok := c.Leases[l.id]
 		if !ok || r.Phase == closed {
+			return errCatalogUnchanged
+		}
+		if unclaimedOnly && (r.Watchdog != "" || r.Build) {
 			return errCatalogUnchanged
 		}
 		if r.Build {

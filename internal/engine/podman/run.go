@@ -16,7 +16,10 @@ import (
 var _ engine.Engine = (*Engine)(nil)
 
 // Run implements engine.Engine.
-func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, error) {
+func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code int, runErr error) {
+	if prep := o.Preparation; prep != nil && prep.Lease != nil {
+		defer func() { runErr = errors.Join(runErr, prep.Lease.Abort()) }()
+	}
 	if err := e.defaults(); err != nil {
 		return 1, err
 	}
@@ -46,12 +49,9 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 			return 1, errors.New("invalid container preparation request")
 		}
 		ops.Preparation = prep
-		ops.ConfirmAbsent = e.confirmAbsent
+		ops.RunLeased = e.runLeased
 		ops.EnsureImages = func(context.Context, *plan.Plan) (string, string, string, error) {
 			return e.stageInit(prep.Image.ID)
-		}
-		ops.Watchdog = func(name string, dirs runstage.RunDirs) (runstage.Finisher, error) {
-			return e.startWatchdogWithCleanup(name, dirs, false)
 		}
 	}
 	return runstage.ContainerRun(ctx, p, o.Verify, ops)
@@ -92,7 +92,11 @@ func (e *Engine) containerOps(hooksDir string) runstage.ContainerOps {
 			return e.stageInit(image)
 		},
 		Watchdog: func(name string, dirs runstage.RunDirs) (runstage.Finisher, error) {
-			return e.startWatchdog(name, dirs)
+			w, err := e.startWatchdog(name, dirs)
+			if err != nil {
+				return nil, err
+			}
+			return w, nil
 		},
 		Argv: func(s runstage.ContainerArgv) []string {
 			return e.runArgv(runSpec{

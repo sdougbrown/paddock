@@ -33,15 +33,6 @@ type WatchdogHandle struct {
 	cmd *exec.Cmd
 }
 
-// Identity records which watchdog acknowledged ownership of this run.
-func (w *WatchdogHandle) Identity() string { return fmt.Sprintf("watchdog:%d", w.cmd.Process.Pid) }
-
-// Abandon wakes the watchdog without claiming teardown, and reaps it.
-func (w *WatchdogHandle) Abandon() {
-	w.w.Close()
-	w.cmd.Wait()
-}
-
 // Finish tells the watchdog the run ended normally and reaps it.
 func (w *WatchdogHandle) Finish() {
 	w.w.Write([]byte{WatchdogDone})
@@ -58,17 +49,34 @@ func (w *WatchdogHandle) Finish() {
 // written its ready byte, and fails if that takes longer than
 // WatchdogReadyTimeout, naming the missing Dispatch.
 func StartWatchdog(exe string, entry, tail []string) (*WatchdogHandle, error) {
-	r, w, err := os.Pipe()
+	cmd := exec.Command(exe, append(append([]string{}, entry...), tail...)...)
+	w, ready, err := spawnWatchdog(cmd)
 	if err != nil {
 		return nil, err
+	}
+	defer ready.Close()
+	ready.SetReadDeadline(time.Now().Add(WatchdogReadyTimeout))
+	var b [1]byte
+	if n, _ := ready.Read(b[:]); n != 1 || b[0] != WatchdogReady {
+		cmd.Process.Kill()
+		cmd.Wait()
+		w.w.Close()
+		return nil, fmt.Errorf("watchdog %s %q did not become ready within %s; the program must dispatch the arguments %q to the engine's RunWatchdog", exe, entry, WatchdogReadyTimeout, entry)
+	}
+	return w, nil
+}
+
+func spawnWatchdog(cmd *exec.Cmd) (*WatchdogHandle, *os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
 	}
 	readyR, readyW, err := os.Pipe()
 	if err != nil {
 		r.Close()
 		w.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	cmd := exec.Command(exe, append(append([]string{}, entry...), tail...)...)
 	cmd.ExtraFiles = []*os.File{r, readyW}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	err = cmd.Start()
@@ -77,16 +85,7 @@ func StartWatchdog(exe string, entry, tail []string) (*WatchdogHandle, error) {
 	if err != nil {
 		w.Close()
 		readyR.Close()
-		return nil, fmt.Errorf("start watchdog: %w", err)
+		return nil, nil, fmt.Errorf("start watchdog: %w", err)
 	}
-	defer readyR.Close()
-	readyR.SetReadDeadline(time.Now().Add(WatchdogReadyTimeout))
-	var b [1]byte
-	if n, _ := readyR.Read(b[:]); n != 1 || b[0] != WatchdogReady {
-		cmd.Process.Kill()
-		cmd.Wait()
-		w.Close()
-		return nil, fmt.Errorf("watchdog %s %q did not become ready within %s; the program must dispatch the arguments %q to the engine's RunWatchdog", exe, entry, WatchdogReadyTimeout, entry)
-	}
-	return &WatchdogHandle{w: w, cmd: cmd}, nil
+	return &WatchdogHandle{w: w, cmd: cmd}, readyR, nil
 }

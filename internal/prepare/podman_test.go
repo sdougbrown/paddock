@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sdougbrown/paddock/images"
 	"github.com/sdougbrown/paddock/internal/config"
@@ -16,10 +17,31 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine/podman"
 	"github.com/sdougbrown/paddock/internal/imgtag"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
 func TestMain(m *testing.M) {
-	if code, ok := podman.Dispatch(os.Args[1:]); ok {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "lease-controller":
+			os.Exit(leaseTestController())
+		case "lease-fake":
+			os.Exit(leaseTestFake(os.Args[2:]))
+		case podman.WatchdogCommand:
+			if os.Getenv("LEASE_TEST_DIR") != "" {
+				if os.Getenv("LEASE_TEST_FAULT") == "stuck" {
+					runstage.LeasedCancelTimeout = time.Second
+				}
+				c := leaseTestEvent("watchdog")
+				ok := leaseTestGate(c)
+				c.Close()
+				if !ok {
+					os.Exit(2)
+				}
+			}
+		}
+	}
+	if code, ok := podman.Dispatch(os.Args[1:], ClaimRuntime); ok {
 		os.Exit(code)
 	}
 	os.Exit(m.Run())

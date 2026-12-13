@@ -19,6 +19,36 @@ func (l secretsLease) Runtime() string        { return "worker" }
 func (l secretsLease) Stage() (string, error) { return l.stage, nil }
 func (l secretsLease) Abort() error           { return nil }
 
+func TestContainerRunRejectsIncompleteLeaseHandoff(t *testing.T) {
+	lease := secretsLease{t.TempDir()}
+	worker := &engine.Worker{Lease: lease}
+	prep := &engine.Preparation{Lease: lease}
+	launch := func(context.Context, string, string, *exec.Cmd, func() error) (LeasedResult, error) {
+		t.Fatal("unexpected leased launch")
+		return LeasedResult{}, nil
+	}
+	for name, ops := range map[string]ContainerOps{
+		"worker without watchdog":      {Worker: worker},
+		"preparation without watchdog": {Preparation: prep},
+		"worker without lease":         {Worker: &engine.Worker{}, RunLeased: launch},
+		"preparation without lease":    {Preparation: &engine.Preparation{}, RunLeased: launch},
+		"two lease owners":             {Worker: worker, Preparation: prep, RunLeased: launch},
+		"watchdog without payload":     {RunLeased: launch},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &plan.Plan{Workdir: "/", Env: []plan.EnvVar{{Name: "SECRET", Source: plan.SourceEnv, Ref: "SECRET"}}}
+			ops.Home, ops.StateRoot = t.TempDir(), t.TempDir()
+			ops.Lookup = func(string) (string, bool) {
+				t.Fatal("read credentials before validating lease handoff")
+				return "", false
+			}
+			if _, err := ContainerRun(t.Context(), p, false, ops); err == nil {
+				t.Fatal("accepted incomplete lease handoff")
+			}
+		})
+	}
+}
+
 func TestWorkerSecretsNotWrittenBeforeWatchdogClaim(t *testing.T) {
 	home, stage := t.TempDir(), t.TempDir()
 	p := &plan.Plan{Engine: "podman", Workdir: "/", Network: plan.Network{Policy: "none"}, Argv: []string{"true"}, Env: []plan.EnvVar{{Name: "SECRET", Source: plan.SourceEnv, Ref: "SECRET"}}}

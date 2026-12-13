@@ -110,6 +110,12 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	}
 	var reservedName string
 	prep, worker := ops.Preparation, ops.Worker
+	if prep != nil && worker != nil {
+		return 1, errors.New("cannot prepare and run a worker in the same container")
+	}
+	if (prep != nil || worker != nil) != (ops.RunLeased != nil) {
+		return 1, errors.New("preparation and prepared workers require a leased watchdog")
+	}
 	var lease engine.RuntimeLease
 	if worker != nil {
 		lease = worker.Lease
@@ -119,7 +125,10 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		ops.Stdin, ops.Stdout, ops.Stderr = nil, prep.Stdout, prep.Stderr
 		ops.Getenv = func(string) string { return "" }
 	}
-	if lease != nil {
+	if ops.RunLeased != nil {
+		if lease == nil {
+			return 1, errors.New("leased watchdog requires a runtime lease")
+		}
 		reservedName = lease.Runtime()
 		if reservedName == "" {
 			return 1, errors.New("lease has no runtime name")

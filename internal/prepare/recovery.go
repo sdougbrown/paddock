@@ -52,7 +52,7 @@ func (s Store) retireInterrupted(ctx context.Context, root *os.Root) error {
 	candidates := map[string]string{}
 	if err := inspect(ctx, root, func(c *catalog) error {
 		for id, g := range c.Generations {
-			if g.Status == "building" && c.Leases[id].Absent || g.Status == "candidate" && g.PublisherHold != "" {
+			if g.Status == "building" && c.Leases[id].canClose() || g.Status == "candidate" && g.PublisherHold != "" {
 				candidates[id] = g.Key
 			}
 		}
@@ -88,8 +88,9 @@ func (s Store) retireInterrupted(ctx context.Context, root *os.Root) error {
 					c.Generations[id] = g
 					return nil
 				}
+				// A late watchdog claim and retirement serialize on the catalog lock.
 				if g.Key != key || g.Status != "building" || !r.Build || r.Phase == closed ||
-					len(r.Generations) != 1 || r.Generations[0] != id || !r.Settled || !r.Absent {
+					len(r.Generations) != 1 || r.Generations[0] != id || !r.canClose() {
 					return errCatalogUnchanged
 				}
 				g.Status, r.Phase = "failed", closed

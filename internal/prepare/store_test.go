@@ -331,11 +331,13 @@ func TestInterruptedPairPublisher(t *testing.T) {
 			t.Fatal("GC removed a live publisher's candidate", err)
 		}
 		fmt.Println(g.ID)
-		if os.Getenv("PADDOCK_TEST_PAIR_STAGE") == "setup" {
+		if stage := os.Getenv("PADDOCK_TEST_PAIR_STAGE"); stage != "candidate" {
 			dep := DependencyKey(key, "scope", "snapshot", "argv", g.ID)
 			_, _, err = s.ensure(t.Context(), dep, true, "podman", pair, func(_ Generation, l *Lease) ([]string, error) {
-				if err := l.arm("watchdog", "podman"); err != nil {
-					t.Fatal(err)
+				if stage == "setup" {
+					if err := l.arm("watchdog", "podman"); err != nil {
+						t.Fatal(err)
+					}
 				}
 				fmt.Println(l.Runtime())
 				os.Exit(23)
@@ -345,7 +347,7 @@ func TestInterruptedPairPublisher(t *testing.T) {
 		}
 		os.Exit(23)
 	}
-	for _, stage := range []string{"candidate", "setup"} {
+	for _, stage := range []string{"candidate", "unclaimed", "setup"} {
 		t.Run(stage, func(t *testing.T) {
 			s := Store{Home: t.TempDir()}
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestInterruptedPairPublisher$")

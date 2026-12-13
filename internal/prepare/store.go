@@ -327,6 +327,13 @@ func (s Store) Ensure(ctx context.Context, key Key, refresh bool, engine string,
 	g := generationRecord{Kind: key.kind, Key: key.sum, Facets: key.facets, Tool: key.tool, Status: "building"}
 	l := &Lease{s, id}
 	err = s.transact(ctx, root, func(c *catalog) error {
+		if refresh {
+			for _, allocated := range c.Generations {
+				if allocated.Key == key.sum && allocated.Status == "building" {
+					return errors.New("prepared refresh blocked by unresolved build")
+				}
+			}
+		}
 		if g.Tool != "" {
 			if tool := c.Generations[g.Tool]; tool.Kind != Tools || tool.Status != "ready" {
 				return ErrMiss

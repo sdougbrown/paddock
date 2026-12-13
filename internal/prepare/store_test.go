@@ -354,6 +354,12 @@ func TestInterruptedBuildPreserved(t *testing.T) {
 	if _, _, err = s.Acquire("podman", toolKey("image")); !errors.Is(err, ErrMiss) {
 		t.Fatalf("interrupted generation exposed: %v", err)
 	}
+	if _, _, err = s.Ensure(t.Context(), toolKey("image"), true, "podman", func(Generation, *Lease) ([]string, error) {
+		t.Fatal("refresh entered an unresolved key")
+		return nil, nil
+	}); err == nil {
+		t.Fatal("refresh accepted an unresolved key")
+	}
 	g, p, err := s.Ensure(t.Context(), toolKey("image"), false, "podman", produce("retry"))
 	if err != nil {
 		t.Fatal(err)

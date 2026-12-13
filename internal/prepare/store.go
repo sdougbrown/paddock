@@ -104,6 +104,13 @@ func openLock(root *os.Root, name string) (*os.File, error) {
 }
 
 func lock(ctx context.Context, root *os.Root, name string) (*os.File, error) {
+	// A stalled catalog writer must not trap watchdog activation or cleanup
+	// after cancellation. Build locks, unlike metadata, span entire installs.
+	if name == "metadata" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	f, err := openLock(root, name)
 	if err != nil {
 		return nil, err

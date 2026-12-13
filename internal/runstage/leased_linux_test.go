@@ -50,7 +50,7 @@ func TestLeasedTerminalAfterKill(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestLeasedTerminalAfterKill$")
 			cmd.Stdin = slave
 			cmd.Env = append(os.Environ(), "PADDOCK_TEST_TTY_KILL="+fault, "GORACE=atexit_sleep_ms=0")
-			if _, err := RunLeased(t.Context(), cmd); err == nil || state() != before {
+			if _, err := RunLeased(t.Context(), cmd, nil); err == nil || state() != before {
 				t.Fatalf("expected failed run with restored terminal: %v", err)
 			}
 		})

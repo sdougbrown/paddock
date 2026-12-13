@@ -33,7 +33,7 @@ type ContainerOps struct {
 	EngineName  string
 	Preparation *engine.Preparation
 	Worker      *engine.Worker
-	RunLeased   func(context.Context, string, string, *exec.Cmd) (LeasedResult, error)
+	RunLeased   func(context.Context, string, string, *exec.Cmd, func() error) (LeasedResult, error)
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
 	// ClientEnv overrides host runtime settings, never the guest environment.
@@ -227,7 +227,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	if err := initcfg.Write(filepath.Join(dirs.State, filepath.Base(initcfg.ConfigPath)), cfg); err != nil {
 		return 1, err
 	}
-	if secrets != nil {
+	if secrets != nil && ops.RunLeased == nil {
 		if err := WriteSecrets(dirs.Secrets, secrets); err != nil {
 			return 1, err
 		}
@@ -294,7 +294,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		})
 		sup.ForwardSignals(signalCtx, name, sigs, done)
 	}()
-	if secrets != nil {
+	watchSecrets := func() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -310,11 +310,25 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	join := func() { close(done); wg.Wait() }
 	if ops.RunLeased != nil {
 		defer join()
-		result, err := ops.RunLeased(ctx, name, ops.StateRoot, cmd)
+		var writeSecrets func() error
+		if secrets != nil {
+			writeSecrets = func() error {
+				if err := WriteSecrets(dirs.Secrets, secrets); err != nil {
+					removeSecretsFile(dirs.Secrets)
+					return err
+				}
+				watchSecrets()
+				return nil
+			}
+		}
+		result, err := ops.RunLeased(ctx, name, ops.StateRoot, cmd, writeSecrets)
 		handedOff = !result.Unclaimed
 		return result.Code, err
 	}
 
+	if secrets != nil {
+		watchSecrets()
+	}
 	waitErr := cmd.Wait()
 	join()
 	code, err := ExitCode(waitErr)

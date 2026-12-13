@@ -38,7 +38,7 @@ type LeasedResult struct {
 // RunLeased uses private inherited pipes, not stdin or worker output, for
 // ownership ACK, start authorization, and the exact start client's status.
 // Closing the controller pipe is cancellation whether or not Run is alive.
-func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
+func RunLeased(ctx context.Context, cmd *exec.Cmd, beforeStart func() error) (LeasedResult, error) {
 	result := LeasedResult{Code: 1, Unclaimed: true}
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -74,7 +74,24 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 		}
 		return result, errors.New("leased runtime watchdog did not acknowledge ownership")
 	}
-	defer onCancel(ctx, func() { w.w.Close() })()
+	if ctx.Err() == nil && beforeStart != nil {
+		if prepareErr := beforeStart(); prepareErr != nil {
+			result.Unclaimed = settleBeforeStart(w, report, WatchdogReady, nil)
+			return result, errors.Join(prepareErr, ctx.Err())
+		}
+	}
+	finished := make(chan struct{})
+	defer onCancel(ctx, func() {
+		w.w.Close()
+		// Allow the watchdog its own client timeout and a teardown window.
+		// If it cannot respond, killing it proves nothing about the backend.
+		select {
+		case <-finished:
+		case <-time.After(2 * LeasedCancelTimeout):
+			_ = cmd.Process.Kill()
+		}
+	})()
+	defer close(finished)
 	if ctx.Err() == nil {
 		_, err = w.w.Write([]byte{leaseStart})
 	}
@@ -101,7 +118,7 @@ func RunLeased(ctx context.Context, cmd *exec.Cmd) (LeasedResult, error) {
 	w.w.Close()
 	waitErr := cmd.Wait() // drains the worker's stdout/stderr copies
 	if readErr != nil || !cmd.ProcessState.Success() {
-		return result, errors.Join(errors.New("leased runtime teardown not proven"), waitErr)
+		return result, errors.Join(errors.New("leased runtime teardown not proven"), ctx.Err(), waitErr)
 	}
 	if waitErr != nil {
 		return result, fmt.Errorf("leased runtime stream copy: %w", waitErr)
@@ -218,11 +235,13 @@ func ServeLeased(claim func() (engine.RuntimeOwner, error), client *exec.Cmd, st
 		if n, _ := control.Read(b[:]); n == 1 && b[0] == leaseStart && !controllerGone(control) {
 			if err := client.Start(); err == nil {
 				started = true
-				activeErr = owner.Activate()
-				if activeErr == nil {
-					_, ackErr = report.Write([]byte{leaseStarted})
-				}
-				waitErr := reapLeaseClient(control, client, activeErr != nil || ackErr != nil, stop)
+				waitErr := reapLeaseClient(control, client, func() bool {
+					activeErr = owner.Activate()
+					if activeErr == nil {
+						_, ackErr = report.Write([]byte{leaseStarted})
+					}
+					return activeErr == nil && ackErr == nil
+				}, stop)
 				code, err = ExitCode(waitErr)
 				// A killed Podman may have handed work to a monitor before
 				// dying. Its wait status alone cannot rule out a late start.
@@ -264,7 +283,7 @@ func controllerGone(f *os.File) bool {
 	}
 }
 
-func reapLeaseClient(control *os.File, client *exec.Cmd, cancel bool, stop func()) error {
+func reapLeaseClient(control *os.File, client *exec.Cmd, activate func() bool, stop func()) error {
 	settled := make(chan struct{})
 	orphan := make(chan struct{})
 	joined := make(chan struct{})
@@ -290,14 +309,14 @@ func reapLeaseClient(control *os.File, client *exec.Cmd, cancel bool, stop func(
 			}
 		}
 	}()
+	failed := make(chan struct{})
 	go func() {
 		defer close(joined)
-		if !cancel {
-			select {
-			case <-settled:
-				return
-			case <-orphan:
-			}
+		select {
+		case <-settled:
+			return
+		case <-orphan:
+		case <-failed:
 		}
 		defer killOnLeaseTimeout(client.Process)()
 		for {
@@ -314,6 +333,9 @@ func reapLeaseClient(control *os.File, client *exec.Cmd, cancel bool, stop func(
 			}
 		}
 	}()
+	if !activate() {
+		close(failed)
+	}
 	err := client.Wait()
 	close(settled)
 	control.Close()

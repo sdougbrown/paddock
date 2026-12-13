@@ -13,7 +13,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
-func (e *Engine) runLeased(ctx context.Context, name, stage string, client *exec.Cmd) (runstage.LeasedResult, error) {
+func (e *Engine) runLeased(ctx context.Context, name, stage string, client *exec.Cmd, beforeStart func() error) (runstage.LeasedResult, error) {
 	exe, entry, err := e.watchdogEntry()
 	if err != nil {
 		return runstage.LeasedResult{Code: 1, Unclaimed: true}, err
@@ -24,7 +24,7 @@ func (e *Engine) runLeased(ctx context.Context, name, stage string, client *exec
 	args = append(args, client.Args[len(e.invocation()):]...)
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = client.Stdin, client.Stdout, client.Stderr
-	return runstage.RunLeased(ctx, cmd)
+	return runstage.RunLeased(ctx, cmd, beforeStart)
 }
 
 func runLeasedWatchdog(args []string, claim engine.ClaimRuntime) int {

@@ -357,6 +357,7 @@ func TestPrepareHomeLeavesFileMountAlone(t *testing.T) {
 	cfg := &initcfg.Config{
 		User:   initcfg.User{Name: "doug", UID: 501, GID: 20, Home: home},
 		Mounts: []initcfg.Mount{{Path: settings, ReadOnly: true}},
+		Claude: initcfg.ClaudeHome{ManagedSettings: json.RawMessage(`{"mounted":true}`)},
 	}
 	h := initcfg.NewHomeFS(root, cfg)
 	var chowned []string
@@ -469,6 +470,7 @@ func TestPrepareHomeRejectsFileAtAgentDir(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, file), "", 0o644)
 		cfg := &initcfg.Config{User: initcfg.User{Name: "doug", UID: 501, GID: 20, Home: "/Users/doug"}}
+		cfg.Claude.ClaudeJSON = json.RawMessage(`{}`)
 		h := initcfg.NewHomeFS(root, cfg)
 		h.Chown = func(string, int, int) error { return nil }
 		if err := initcfg.PrepareHome(h, cfg); err == nil || !strings.Contains(err.Error(), "is not a directory") {

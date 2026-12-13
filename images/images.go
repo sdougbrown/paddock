@@ -12,10 +12,12 @@ import (
 //go:embed paddock-base/Dockerfile
 var BaseDockerfile []byte
 
-// ClaudeCodeVersion is the Claude Code release installed in the base image,
-// read from the one `@anthropic-ai/claude-code@<version>` install in
-// BaseDockerfile.
-var ClaudeCodeVersion = mustClaudeCodeVersion(BaseDockerfile)
+// ClaudeDockerfile installs the optional Claude Code compatibility layer.
+//
+//go:embed claude/Dockerfile
+var ClaudeDockerfile []byte
+
+var ClaudeCodeVersion = mustClaudeCodeVersion(ClaudeDockerfile)
 
 var claudeCodeInstall = regexp.MustCompile(`@anthropic-ai/claude-code@(\S+)`)
 
@@ -30,7 +32,7 @@ func claudeCodeVersion(dockerfile []byte) (string, error) {
 func mustClaudeCodeVersion(dockerfile []byte) string {
 	v, err := claudeCodeVersion(dockerfile)
 	if err != nil {
-		panic("images: base Dockerfile: " + err.Error())
+		panic("images: Claude Dockerfile: " + err.Error())
 	}
 	return v
 }

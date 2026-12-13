@@ -92,15 +92,19 @@ func BuildInitConfig(p *plan.Plan, in InitInput) (*initcfg.Config, error) {
 		}
 	}
 
-	claudeJSON, err := json.Marshal(map[string]any{
-		"hasCompletedOnboarding": true,
-		"lastOnboardingVersion":  images.ClaudeCodeVersion,
-		"projects": map[string]any{
-			p.Workdir: map[string]any{"hasTrustDialogAccepted": true},
-		},
-	})
-	if err != nil {
-		return nil, err
+	var claudeJSON json.RawMessage
+	if p.Claude.Enabled && p.Phase != plan.PhaseSetup {
+		data, err := json.Marshal(map[string]any{
+			"hasCompletedOnboarding": true,
+			"lastOnboardingVersion":  images.ClaudeCodeVersion,
+			"projects": map[string]any{
+				p.Workdir: map[string]any{"hasTrustDialogAccepted": true},
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		claudeJSON = data
 	}
 	if len(p.Claude.ManagedSettings) > 0 && !json.Valid(p.Claude.ManagedSettings) {
 		return nil, errors.New("claude.managed_settings are not valid JSON")

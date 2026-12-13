@@ -140,7 +140,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		return 1, err
 	}
 
-	tdir := TranscriptDir(ops.Home, p.Workdir)
+	tdir := RunTranscriptDir(ops.Home, p)
 	layout := MountLayout{Dirs: dirs, BinDir: binDir, TranscriptDir: tdir}
 	if len(p.Claude.ManagedSettings) > 0 {
 		layout.UserSettings = StagedSettings(dirs)
@@ -151,7 +151,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		return 1, err
 	}
 	// pinit marks the config's transcript dir writable for the agent.
-	st, err := Stage(p, u, ops.Getenv, ops.Home, tdir, dirs, mounts, verify)
+	st, err := Stage(p, u, ops.Getenv, tdir, dirs, mounts, verify)
 	if err != nil {
 		return 1, err
 	}

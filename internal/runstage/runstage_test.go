@@ -67,6 +67,7 @@ func TestBuildInitConfig(t *testing.T) {
 		},
 		Network: plan.Network{Policy: "allowlist", Hosts: []string{"api.anthropic.com"}},
 		Claude: plan.ClaudePlan{
+			Enabled:         true,
 			ManagedSettings: []byte(`{"a":1}`),
 			SeedFiles:       []string{"/h/.claude/remote-settings.json"},
 			Skills:          "/s",

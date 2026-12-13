@@ -1,7 +1,6 @@
 package resolve
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -91,11 +90,8 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 		return nil, err
 	}
 	p.Limits = plan.Limits{CPUs: prof.Limits.CPUs, Memory: prof.Limits.Memory}
-	p.Claude = plan.ClaudePlan{SeedFiles: []string{}}
-	if phase == plan.PhaseRun {
-		if p.Claude, err = r.claude(prof, merged, p.Mounts); err != nil {
-			return nil, err
-		}
+	if p.Claude, err = r.claude(prof, merged, phase, p.Mounts); err != nil {
+		return nil, err
 	}
 	if len(merged.Setup.Command) > 0 {
 		if p.Setup, err = setupPlan(ref, merged.Setup); err != nil {
@@ -474,11 +470,17 @@ func network(prof *config.Profile, m *Merged, phase string) (plan.Network, error
 	return n, nil
 }
 
-func (r *Resolver) claude(prof *config.Profile, m *Merged, mounts []plan.Mount) (plan.ClaudePlan, error) {
-	c := plan.ClaudePlan{SeedFiles: []string{}}
-	if m.ManagedSettings != nil {
-		c.ManagedSettings = json.RawMessage(m.ManagedSettings)
+func (r *Resolver) claude(prof *config.Profile, m *Merged, phase string, mounts []plan.Mount) (plan.ClaudePlan, error) {
+	// Setup shares the image chain, but never receives the run's home state.
+	c := plan.ClaudePlan{Enabled: prof.Claude != nil || m.ManagedSettings != nil, SeedFiles: []string{}}
+	if phase == plan.PhaseSetup {
+		return c, nil
 	}
+	c.ManagedSettings = m.ManagedSettings
+	if prof.Claude == nil {
+		return c, nil
+	}
+	c.PersistTranscripts = true
 	// Seed files land in the guest's ~/.claude under their base names.
 	names := map[string]string{}
 	for _, f := range prof.Claude.SeedFiles {

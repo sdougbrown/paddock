@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sdougbrown/paddock/images"
 	"github.com/sdougbrown/paddock/internal/imgtag"
 	"github.com/sdougbrown/paddock/internal/plan"
 )
@@ -17,7 +16,7 @@ import (
 // stderr. The chain order, hashing, and pruning live in imgtag; the calls
 // below are the container CLI's shape.
 func (e *Engine) ensureImages(ctx context.Context, p *plan.Plan) (string, error) {
-	return imgtag.EnsureChain(ctx, images.BaseDockerfile, p.Image.Layers, imgtag.ChainOps{
+	return imgtag.EnsureChain(ctx, p, imgtag.ChainOps{
 		Build:       e.build,
 		ImageExists: e.imageExists,
 		Prune:       e.pruneSuperseded,

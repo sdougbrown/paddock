@@ -844,6 +844,33 @@ func TestAllowlistPhaseNeedsEgressSets(t *testing.T) {
 	}
 }
 
+func TestClaudeOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		profile, spec, command string
+		want                   bool
+	}{
+		{"", "plain", "claude", false},
+		{"[claude]", "plain", "sh", true},
+		{"", "afresh", "sh", true},
+	} {
+		r, _ := testResolver(t, "", errors.New("no remote"))
+		useProfile(t, r, tc.profile)
+		if tc.spec == "plain" {
+			r.Source = fakeSource{specs: map[string]fakeSpec{"plain": op("")}}
+		}
+		p, err := r.Resolve(Options{Profile: "p", Spec: tc.spec, Argv: []string{tc.command}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Claude.PersistTranscripts != (tc.profile == "[claude]") {
+			t.Errorf("%+v: unexpected transcript access: %+v", tc, p.Claude)
+		}
+		if p.Claude.Enabled != tc.want || (tc.spec == "afresh" && len(p.Claude.ManagedSettings) == 0) {
+			t.Errorf("%+v: got %+v", tc, p.Claude)
+		}
+	}
+}
+
 func TestSetupPhaseHasNoClaudeState(t *testing.T) {
 	r, ws := testResolver(t, "", errors.New("no remote"))
 	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), []byte("a"), 0o644); err != nil {
@@ -861,7 +888,7 @@ func TestSetupPhaseHasNoClaudeState(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := setup.Claude
-	if len(c.SeedFiles) != 0 || c.SeedFiles == nil || c.ManagedSettings != nil || c.Skills != "" || c.Agents != "" {
+	if !c.Enabled || len(c.SeedFiles) != 0 || c.SeedFiles == nil || c.ManagedSettings != nil || c.Skills != "" || c.Agents != "" {
 		t.Errorf("setup claude plan = %+v, want empty", c)
 	}
 }

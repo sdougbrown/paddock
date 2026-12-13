@@ -41,7 +41,7 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if o.Verify {
 		return 1, errors.New("verify is not supported by the bwrap engine: there is no paddock-init to run the guest checks")
 	}
-	tdir := runstage.TranscriptDir(e.Home, p.Workdir)
+	tdir := runstage.RunTranscriptDir(e.Home, p)
 	if err := runstage.CheckMountTargets(p, []string{tdir}); err != nil {
 		return 1, err
 	}
@@ -71,16 +71,16 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	defer dirs.Remove()
 	home := filepath.Join(dirs.Root, "home")
 	defer os.RemoveAll(home)
-	// The transcript directory binds at its host path, so it must exist
-	// before bwrap starts; the home's projects symlink points at it.
-	// The config's transcript dir is the symlink target's parent, so the
-	// per-project dir under it is the bound transcript dir.
-	st, err := runstage.Stage(p, u, e.getenv, e.Home, filepath.Dir(tdir), dirs, nil, false)
+	st, err := runstage.Stage(p, u, e.getenv, tdir, dirs, nil, false)
 	if err != nil {
 		return 1, err
 	}
 	u.Home = home
 	st.Cfg.User = u
+	if tdir != "" {
+		// The projects symlink must lead to the parent of the bound project.
+		st.Cfg.Claude.TranscriptDir = filepath.Dir(tdir)
+	}
 	// The shared seeding writes managed settings at the guest's managed
 	// path, which the read-only host rootfs must not receive: the engine
 	// pins user-scope settings with the read-only bind instead.
@@ -97,7 +97,9 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	}
 	// The transcript dir binds read-write at its host path, so writes through
 	// the home's projects symlink reach the caller's path.
-	mounts = append(mounts, runstage.GuestMount{Host: tdir, Guest: tdir})
+	if tdir != "" {
+		mounts = append(mounts, runstage.GuestMount{Host: tdir, Guest: tdir})
+	}
 	// A rw workspace lets the agent write project-scope settings that would
 	// override the pinned user scope on a later run. Where project-scope
 	// settings files exist at staging, the managed settings bind over them

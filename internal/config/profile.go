@@ -20,7 +20,7 @@ type Profile struct {
 	Env         map[string]string         `toml:"env"`
 	Mounts      ProfileMounts             `toml:"mounts"`
 	Limits      Limits                    `toml:"limits"`
-	Claude      ProfileClaude             `toml:"claude"`
+	Claude      *ProfileClaude            `toml:"claude"`
 	Hooks       *map[string]any           `toml:"hooks"`
 }
 

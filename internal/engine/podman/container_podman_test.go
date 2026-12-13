@@ -32,7 +32,7 @@ func TestPodmanRealInit(t *testing.T) {
 		t.Fatalf("build paddock-init: %v\n%s", err, out)
 	}
 
-	run := func(t *testing.T, policy string, hosts []string, verify bool, argv ...string) (int, string, string, string) {
+	run := func(t *testing.T, policy string, hosts []string, verify, claude bool, argv ...string) (int, string, string, string) {
 		t.Helper()
 		home, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -57,6 +57,7 @@ func TestPodmanRealInit(t *testing.T) {
 			Workdir:   ws,
 			Mounts:    []plan.Mount{{Host: ws, Guest: ws}},
 			Network:   plan.Network{Policy: policy, Hosts: hosts},
+			Claude:    plan.ClaudePlan{Enabled: claude, PersistTranscripts: claude},
 			Argv:      argv,
 		}
 		code, err := e.Run(context.Background(), p, engine.Options{Verify: verify})
@@ -67,7 +68,7 @@ func TestPodmanRealInit(t *testing.T) {
 	}
 
 	t.Run("verify allowlist", func(t *testing.T) {
-		code, out, ws, _ := run(t, "allowlist", []string{"api.anthropic.com"}, true)
+		code, out, ws, _ := run(t, "allowlist", []string{"api.anthropic.com"}, true, false)
 		if code != 0 {
 			t.Fatalf("exit %d, want 0; output:\n%s", code, out)
 		}
@@ -85,8 +86,9 @@ func TestPodmanRealInit(t *testing.T) {
 	})
 
 	t.Run("agent runs dropped in the workdir", func(t *testing.T) {
-		code, out, ws, home := run(t, "none", nil, false, "sh", "-c",
-			`echo $HOME; id -u; id -G; pwd; grep -E '^(CapEff|CapBnd|NoNewPrivs):' /proc/self/status; touch ran; exit 7`)
+		code, out, ws, home := run(t, "none", nil, false, false, "sh", "-c",
+			`if command -v claude || test -e "$HOME/.claude" || test -e "$HOME/.claude.json"; then exit 9; fi
+			echo $HOME; id -u; id -G; pwd; grep -E '^(CapEff|CapBnd|NoNewPrivs):' /proc/self/status; touch ran; exit 7`)
 		if code != 7 {
 			t.Fatalf("exit %d, want 7; output:\n%s", code, out)
 		}
@@ -106,11 +108,22 @@ func TestPodmanRealInit(t *testing.T) {
 		}
 	})
 
+	t.Run("Claude compatibility", func(t *testing.T) {
+		code, out, _, home := run(t, "none", nil, false, true, "sh", "-ec",
+			`command -v claude; test -s "$HOME/.claude.json"; test -d "$HOME/.claude/projects"`)
+		if code != 0 {
+			t.Fatalf("exit %d, want 0; output:\n%s", code, out)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".claude", "projects")); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	// The proxy cannot resolve the only allowlisted name, so the lifeline
 	// fails, the commit fails, and paddock-init must exit 125 without
 	// starting the agent.
 	t.Run("failed commit never starts the agent", func(t *testing.T) {
-		code, out, ws, _ := run(t, "allowlist", []string{"paddock-lifeline-test.example.com"}, false, "touch", "ran")
+		code, out, ws, _ := run(t, "allowlist", []string{"paddock-lifeline-test.example.com"}, false, false, "touch", "ran")
 		if code != 125 {
 			t.Fatalf("exit %d, want 125; output:\n%s", code, out)
 		}

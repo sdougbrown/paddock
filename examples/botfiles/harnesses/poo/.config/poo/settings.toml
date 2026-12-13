@@ -1,0 +1,7 @@
+version = 1
+
+[skills]
+default = true
+
+[session]
+user_prompt = true

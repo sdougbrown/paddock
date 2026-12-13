@@ -79,7 +79,7 @@ func TestVerifyArgv(t *testing.T) {
 		if err := json.Unmarshal([]byte(argv[2]), &p); err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"/Users/a", "/Users/a/.claude"}; !sameSet(p.Writable, want) {
+		if want := []string{"/Users/a"}; !sameSet(p.Writable, want) {
 			t.Errorf("Writable = %q; want %q", p.Writable, want)
 		}
 	})

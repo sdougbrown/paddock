@@ -11,6 +11,3 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN corepack enable
-
-RUN npm install -g @anthropic-ai/claude-code@2.1.303 \
-    && npm cache clean --force

@@ -84,10 +84,19 @@ func (h HomeFS) AgentDir(guest string, mode os.FileMode, uid, gid int) error {
 	return h.Chown(h.P(guest), uid, gid)
 }
 
-// AgentDirs lists the directories under home that the agent owns and may
-// write: home itself and ~/.claude.
-func AgentDirs(home string) []DirSpec {
-	return []DirSpec{{Path: home, Mode: 0o755}, {Path: home + "/.claude", Mode: 0o700}}
+func (c ClaudeHome) configured() bool {
+	return c.TranscriptDir != "" || len(c.ClaudeJSON) != 0 || len(c.ManagedSettings) != 0 ||
+		len(c.SeedFiles) != 0 || c.Skills != "" || c.Agents != ""
+}
+
+// AgentDirs lists the directories prepared for the agent and checked by verify.
+func (cfg *Config) AgentDirs() []DirSpec {
+	home := path.Clean(cfg.User.Home)
+	dirs := []DirSpec{{Path: home, Mode: 0o755}}
+	if cfg.Claude.configured() {
+		dirs = append(dirs, DirSpec{Path: home + "/.claude", Mode: 0o700})
+	}
+	return dirs
 }
 
 // DirSpec is a directory the agent owns.
@@ -96,7 +105,7 @@ type DirSpec struct {
 	Mode os.FileMode
 }
 
-// PrepareHome lays out the agent's HOME: HOME and ~/.claude (and
+// PrepareHome lays out the agent's HOME and, when configured, ~/.claude (and
 // ~/.claude/projects when it already exists) owned by the agent, seed files
 // and ~/.claude.json, the skills and agents symlinks, and the managed
 // settings file. When ~/.claude/projects does not exist and the init config
@@ -106,10 +115,13 @@ func PrepareHome(h HomeFS, cfg *Config) error {
 	u, c := cfg.User, cfg.Claude
 	home := path.Clean(u.Home)
 	claude := home + "/.claude"
-	for _, d := range AgentDirs(home) {
+	for _, d := range cfg.AgentDirs() {
 		if err := h.AgentDir(d.Path, d.Mode, u.UID, u.GID); err != nil {
 			return fmt.Errorf("home: %w", err)
 		}
+	}
+	if !c.configured() {
+		return nil
 	}
 	if _, err := os.Lstat(h.P(claude + "/projects")); err == nil {
 		if err := h.AgentDir(claude+"/projects", 0o700, u.UID, u.GID); err != nil {

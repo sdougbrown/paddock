@@ -144,14 +144,14 @@ Spec files are operator-owned. Paths for image and managed-settings files are re
 | `setup.cache_key` | string; empty | Relative path to an existing regular file of at most 64 MiB, resolved against the working directory (see [Setup cache](#setup-cache)). Its resolved symlinks must remain inside the working directory. Set together with `cache_dir` for setup. |
 | `setup.cache_dir` | string; empty | Clean absolute guest path strictly under `/var/cache/paddock/`, not overlapping any other mount. Set together with `cache_key` for setup. Only setup mounts this cache read-write. |
 | `context.readonly` | array of strings; `[]` | Absolute or `~/` host paths, mounted read-only at the same guest paths, with the same restrictions as profile `mounts.readonly`. This is not the image build context. |
-| `claude.managed_settings` | string; empty | Config-root-relative path to a JSON object. Merged across the chain and installed for Claude Code as managed settings and read-only user settings. Run phase only. |
+| `claude.managed_settings` | string; empty | Config-root-relative path to a JSON object. Selects Claude compatibility in both phases. Only runs install the merged settings as managed settings and read-only user settings. |
 | `env.<NAME>` | string; absent | Literal environment value for both phases. Name rules match profile environment names. |
 
 A child adds to its parent: it cannot redefine an egress set, environment name, or setup field. Managed-settings objects merge recursively; arrays union with parent entries first, and conflicting scalar values or types fail. Multiple image layers build in chain order. Specs cannot add arbitrary writable mounts, credentials, or host hooks.
 
 ## Image layers
 
-The base image uses `node:22.15-bookworm-slim`. It installs Git, Python 3, nftables, iproute2, certificate authority (CA) certificates and procps, enables Corepack, and installs Claude Code 2.1.303 globally. A spec layer can install more packages with `apt-get install` at build time. Image builds run on the host, outside the guest egress policy.
+The base image uses `node:22.15-bookworm-slim`. It installs Git, Python 3, nftables, iproute2, certificate authority (CA) certificates and procps, and enables Corepack. A spec layer can install more packages with `apt-get install` at build time. Image builds run on the host, outside the guest egress policy.
 
 Multi-stage Dockerfiles can copy tools from another image, provided the final stage uses the paddock parent. For example:
 
@@ -163,7 +163,7 @@ COPY --from=gotool /usr/local/go /usr/local/go
 ENV PATH="/usr/local/go/bin:${PATH}"
 ```
 
-paddock builds the base image `paddock/base:<hash12>`, then each spec layer in chain order. It passes the previous image tag as the build argument `PADDOCK_PARENT`. A layer's tag is `paddock/<lowercased spec, "/" as "-">-<ref8>:<hash12>`:
+paddock builds `paddock/base:<hash12>`, then the optional `paddock/claude:<hash12>` compatibility layer, then each spec layer in chain order. It passes the previous image tag as the build argument `PADDOCK_PARENT`. Spec layers built with Claude use the `paddock/claude/` prefix so that switching environments keeps both caches. A plain layer's tag is `paddock/<lowercased spec, "/" as "-">-<ref8>:<hash12>`:
 
 - `ref8` is the first 8 hex digits of the sha256 of the spec reference as written. Specs whose names differ only by case or by `/` versus `-` therefore keep separate repositories.
 - `hash12` is the first 12 hex digits of a sha256 over the Dockerfile bytes, the build context tree, and the parent tag.
@@ -213,7 +213,7 @@ The cache is shared across workspaces, and a killed setup can leave a mixed cach
 | `network` | `policy`, selected `sets`, and resolved `hosts` for the phase. |
 | `setup` | When present, `command` and optional `cache_key_file`, `cache_dir`, and `cache_host`. `cache_host` is set only for setup. |
 | `limits` | `cpus` and `memory`. |
-| `claude` | `seed_files` and optional `managed_settings`, `skills`, and `agents`. |
+| `claude` | `enabled` indicates compatibility selection. `seed_files` and optional `managed_settings`, `skills`, and `agents` describe run-only state. |
 | `argv` | Command and arguments. |
 
 ## Verify checks
@@ -230,10 +230,14 @@ These checks are not a guarantee against every escape or data leak. See [Securit
 
 ## Claude Code state
 
-For each run, paddock prepares a guest home at the host user's home path:
+By default paddock prepares a home without Claude configuration or a host transcript mount. To opt in, include a `[claude]` table in the profile (even empty), or select a spec chain that declares `claude.managed_settings`. The command name and environment variables do not select compatibility. To run without it, use a profile and spec chain with neither declaration.
+
+On the container engines, opting in adds Claude Code 2.1.303 before project layers. Setup and run use the same image chain. Bubblewrap uses the host toolchain, so install the CLI on the host if needed. Setup never stages onboarding, settings, skills or transcripts.
+
+For an opted-in run:
 
 - It seeds `~/.claude.json` with onboarding completion and trust for the selected working directory.
-- It maps the Claude transcript directory for that working directory read-write to the corresponding host `~/.claude/projects/` directory. Treat transcripts as untrusted input.
+- Only a profile with `[claude]` maps the transcript directory for that working directory read-write to the corresponding host `~/.claude/projects/` directory. A spec alone keeps transcripts in the disposable home. Treat transcripts as untrusted input.
 - Seed files are copied, not mounted; skills and agents are symlinks into read-only mounts.
 
 These conveniences do not provide an agent permission boundary; mounts, credentials, and network policy do.

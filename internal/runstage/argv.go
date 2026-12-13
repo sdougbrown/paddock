@@ -50,7 +50,9 @@ func GuestMounts(p *plan.Plan, l MountLayout) ([]GuestMount, error) {
 	if l.BinDir != "" {
 		managed = append(managed, GuestMount{l.BinDir, initcfg.BinDir, true})
 	}
-	managed = append(managed, GuestMount{l.TranscriptDir, l.TranscriptDir, false})
+	if l.TranscriptDir != "" {
+		managed = append(managed, GuestMount{l.TranscriptDir, l.TranscriptDir, false})
+	}
 	if l.UserSettings != "" {
 		managed = append(managed, GuestMount{l.UserSettings, l.UserSettingsAt, true})
 	}

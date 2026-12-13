@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"unicode/utf16"
 
+	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
@@ -18,8 +19,16 @@ func TranscriptDir(home, workdir string) string {
 	return filepath.Join(resolve.TranscriptRoot(home), projectDirName(workdir))
 }
 
+// RunTranscriptDir is empty when the launch has no persistent Claude state.
+func RunTranscriptDir(home string, p *plan.Plan) string {
+	if !p.Claude.PersistTranscripts || p.Phase == plan.PhaseSetup {
+		return ""
+	}
+	return TranscriptDir(home, p.Workdir)
+}
+
 // projectDirName ports the project directory naming of the Claude Code
-// release in the base image (images.ClaudeCodeVersion). JavaScript strings are
+// compatibility layer (images.ClaudeCodeVersion). JavaScript strings are
 // UTF-16, so the name is built per UTF-16 code unit: every unit outside
 // [A-Za-z0-9] becomes "-", and a character outside the BMP becomes two.
 // A name longer than maxProjectDirName units keeps its first

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/sdougbrown/paddock/images"
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
@@ -35,19 +37,20 @@ func (o ChainOps) debugf(format string, a ...any) {
 // base Dockerfile alone; each layer tag hashes its Dockerfile, its context
 // tree, and the parent tag. Once the chain is built or reused, Prune runs
 // with the chain.
-func EnsureChain(ctx context.Context, baseDockerfile []byte, layers []plan.ImageLayer, ops ChainOps) (string, error) {
-	hash, err := Hash(baseDockerfile, "", "")
+func EnsureChain(ctx context.Context, p *plan.Plan, ops ChainOps) (string, error) {
+	tag, err := ops.ensureEmbeddedImage(ctx, "paddock/base", images.BaseDockerfile, "")
 	if err != nil {
 		return "", err
 	}
-	tag := "paddock/base:" + hash[:12]
-	if err := ops.ensureImage(ctx, tag, func() error {
-		return ops.buildBase(ctx, tag, baseDockerfile)
-	}); err != nil {
-		return "", err
-	}
 	chain := []string{tag}
-	for _, l := range layers {
+	if p.Claude.Enabled {
+		tag, err = ops.ensureEmbeddedImage(ctx, "paddock/claude", images.ClaudeDockerfile, tag)
+		if err != nil {
+			return "", err
+		}
+		chain = append(chain, tag)
+	}
+	for _, l := range p.Image.Layers {
 		if l.Dockerfile == "" {
 			continue
 		}
@@ -67,6 +70,10 @@ func EnsureChain(ctx context.Context, baseDockerfile []byte, layers []plan.Image
 			return "", fmt.Errorf("image layer %s: %w", l.Spec, err)
 		}
 		next := LayerTag(l.Spec, hash)
+		if p.Claude.Enabled {
+			// Pruning operates per repository. Keep the two variants independent.
+			next = "paddock/claude/" + strings.TrimPrefix(next, "paddock/")
+		}
 		parent := tag
 		if err := ops.ensureImage(ctx, next, func() error {
 			return ops.Build(ctx, next, l.Dockerfile, dir, parent)
@@ -94,15 +101,27 @@ func (o ChainOps) ensureImage(ctx context.Context, tag string, build func() erro
 	return build()
 }
 
-func (o ChainOps) buildBase(ctx context.Context, tag string, baseDockerfile []byte) error {
+func (o ChainOps) ensureEmbeddedImage(ctx context.Context, repo string, dockerfile []byte, parent string) (string, error) {
+	hash, err := Hash(dockerfile, "", parent)
+	if err != nil {
+		return "", err
+	}
+	tag := repo + ":" + hash[:12]
+	err = o.ensureImage(ctx, tag, func() error {
+		return o.buildEmbedded(ctx, tag, dockerfile, parent)
+	})
+	return tag, err
+}
+
+func (o ChainOps) buildEmbedded(ctx context.Context, tag string, dockerfile []byte, parent string) error {
 	dir, err := os.MkdirTemp("", "paddock-base-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	df := filepath.Join(dir, "Dockerfile")
-	if err := os.WriteFile(df, baseDockerfile, 0o644); err != nil {
+	if err := os.WriteFile(df, dockerfile, 0o644); err != nil {
 		return err
 	}
-	return o.Build(ctx, tag, df, dir, "")
+	return o.Build(ctx, tag, df, dir, parent)
 }

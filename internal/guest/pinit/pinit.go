@@ -4,8 +4,7 @@
 //
 //  1. read the init config, then read and unlink the secrets file;
 //  2. create the agent and proxy accounts in /etc/passwd and /etc/group;
-//  3. prepare HOME and ~/.claude around the mounts already in place, and
-//     write the managed settings;
+//  3. prepare HOME and any configured Claude state around existing mounts;
 //  4. commit the network policy (netpolicy.Commit; the SNI proxy runs as a
 //     child under the proxy uid);
 //  5. drop every capability and set no_new_privs, switch to the agent's
@@ -25,7 +24,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path"
 	"runtime"
 	"slices"
 
@@ -125,7 +123,7 @@ func verifyArgv(cfg *initcfg.Config, net *network) ([]string, error) {
 		GID:     cfg.User.GID,
 		DenyLog: cfg.Network.DenyLog,
 	}
-	for _, d := range initcfg.AgentDirs(path.Clean(cfg.User.Home)) {
+	for _, d := range cfg.AgentDirs() {
 		p.Writable = append(p.Writable, d.Path)
 	}
 	if net.proxy != nil {

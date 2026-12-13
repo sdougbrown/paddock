@@ -25,6 +25,7 @@ type Spec struct {
 type SpecImage struct {
 	Dockerfile string `toml:"dockerfile"`
 	Context    string `toml:"context"`
+	MiseSHA256 string `toml:"mise_sha256"`
 }
 
 type SpecSetup struct {
@@ -54,6 +55,9 @@ func (s *Spec) validate() error {
 	}
 	if s.Image.Dockerfile == "" && s.Image.Context != "" {
 		return fmt.Errorf("image.context: set without image.dockerfile")
+	}
+	if s.Image.MiseSHA256 != "" && (s.Image.Dockerfile == "" || !ValidDigest(s.Image.MiseSHA256)) {
+		return fmt.Errorf("image.mise_sha256: expected a sha256 digest and image.dockerfile")
 	}
 	setNames := make([]string, 0, len(s.Egress))
 	for n := range s.Egress {

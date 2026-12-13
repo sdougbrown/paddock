@@ -22,6 +22,22 @@ runs the allowlist proxy as a separate uid, and installs a firewall the agent ca
   `/etc/resolv.conf` refuse writes from the agent.
 - An allowlisted host connects through the proxy.
 
+## Checkout consent
+
+`paddock.toml` declares requirements, not host authority. `plan` and `trust review` inspect inputs
+without launching an engine or materializing credentials. The review digest binds captured bytes,
+target, and operator prep capabilities. It is not a code audit or proof of sandbox support. This
+build refuses all project provisioning requests on `run`, regardless of the grant state.
+
+Grants are scoped to the canonical worktree root, its per-worktree Git directory, and the operator
+profile. The private trust directory cannot overlap a writable workspace in a project resolution.
+Updates are serialized and replace the record atomically. Changed inputs need a new grant;
+revocation denies future authorizations but does not terminate a worker or remove artifacts.
+
+An inline consent prompt requires foreground controlling-terminal input, output and diagnostics.
+A supervisor can allocate a PTY, so a terminal does not prove human intent. Use `--no-prompt` in
+automation and approve a reviewed digest explicitly if unattended authorization is intended.
+
 ## Residual risks
 
 1. **`api.anthropic.com` is a write channel.** An allowlisted host that accepts authenticated requests

@@ -32,8 +32,11 @@ func ResolveRoot(getenv func(string) string, home string) (Root, error) {
 }
 
 var (
-	nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	nameRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
+
+func ValidDigest(digest string) bool { return digestRe.MatchString(digest) }
 
 // ValidRef reports whether ref is a spec reference: "<owner>" or "<owner>/<repo>".
 func ValidRef(ref string) bool {

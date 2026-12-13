@@ -18,21 +18,69 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
-	Profile   string     `json:"profile"`
-	Spec      string     `json:"spec"`
-	SpecChain []string   `json:"spec_chain"`
-	Engine    string     `json:"engine"`
-	Phase     string     `json:"phase"` // PhaseRun or PhaseSetup
-	Workspace string     `json:"workspace"`
-	Workdir   string     `json:"workdir"`
-	Image     ImagePlan  `json:"image"`
-	Mounts    []Mount    `json:"mounts"`
-	Env       []EnvVar   `json:"env"`
-	Network   Network    `json:"network"`
-	Limits    Limits     `json:"limits"`
-	Claude    ClaudePlan `json:"claude"`
-	Setup     *SetupPlan `json:"setup,omitempty"`
-	Argv      []string   `json:"argv"`
+	Profile   string            `json:"profile"`
+	Spec      string            `json:"spec"`
+	SpecChain []string          `json:"spec_chain"`
+	Engine    string            `json:"engine"`
+	Phase     string            `json:"phase"` // PhaseRun or PhaseSetup
+	Workspace string            `json:"workspace"`
+	Workdir   string            `json:"workdir"`
+	Image     ImagePlan         `json:"image"`
+	Mounts    []Mount           `json:"mounts"`
+	Env       []EnvVar          `json:"env"`
+	Network   Network           `json:"network"`
+	Limits    Limits            `json:"limits"`
+	Claude    ClaudePlan        `json:"claude"`
+	Setup     *SetupPlan        `json:"setup,omitempty"`
+	Argv      []string          `json:"argv"`
+	Project   *Project          `json:"project,omitempty"`
+	Sources   map[string]string `json:"sources,omitempty"`
+}
+
+// Project is the inspectable intent of a checkout, not an installed environment.
+type Project struct {
+	Manifest     string              `json:"manifest"`
+	Version      int                 `json:"version"`
+	Requirements ProjectRequirements `json:"requirements"`
+	Trust        string              `json:"trust"`
+	Prepare      ProjectPrepare      `json:"prepare"`
+}
+
+type ProjectRequirements struct {
+	Tools    *ProjectTools    `json:"tools,omitempty"`
+	Setup    *ProjectSetup    `json:"setup,omitempty"`
+	Protect  []string         `json:"protect,omitempty"`
+	Botfiles *ProjectBotfiles `json:"botfiles,omitempty"`
+}
+
+type ProjectTools struct {
+	Manifest string        `json:"manifest"`
+	Lock     string        `json:"lock"`
+	Versions []ToolVersion `json:"versions"`
+}
+
+type ToolVersion struct {
+	Tool           string `json:"tool"`
+	Requested      string `json:"requested"`
+	Locked         string `json:"locked"`
+	TargetResolved string `json:"target_resolved"`
+}
+
+type ProjectSetup struct {
+	Inputs []string `json:"inputs"`
+}
+
+type ProjectBotfiles struct {
+	Bundle  string `json:"bundle"`
+	Adapter string `json:"adapter,omitempty"`
+}
+
+type ProjectPrepare struct {
+	Target        string   `json:"target"`
+	Network       string   `json:"network"`
+	AllowedHosts  []string `json:"allowed_hosts"`
+	Digest        string   `json:"digest"`
+	BlockedReason string   `json:"blocked_reason,omitempty"`
 }
 
 // ImagePlan lists spec image layers, root first. The base image is implicit

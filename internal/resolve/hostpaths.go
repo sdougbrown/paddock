@@ -7,7 +7,37 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/sdougbrown/paddock/internal/plan"
 )
+
+func (r *Resolver) trustRoot(mounts []plan.Mount) (string, error) {
+	home, err := filepath.EvalSymlinks(r.Home)
+	if err != nil {
+		return "", fmt.Errorf("trust: resolve home: %w", err)
+	}
+	root := filepath.Join(StateRoot(home), "trust")
+	aliases, err := protectedPaths(root, false)
+	if err != nil {
+		return "", fmt.Errorf("trust: resolve state path: %w", err)
+	}
+	for _, m := range mounts {
+		if m.ReadOnly {
+			continue
+		}
+		for _, alias := range aliases {
+			check := hostPathsOverlap
+			if alias.dependency {
+				check = hostPathContains
+			}
+			overlap, err := check(m.Host, alias.path)
+			if err != nil || overlap {
+				return "", errors.New("trust: state overlaps a writable workspace")
+			}
+		}
+	}
+	return root, nil
+}
 
 // StateRoot returns the default host directory for per-run state.
 func StateRoot(home string) string {

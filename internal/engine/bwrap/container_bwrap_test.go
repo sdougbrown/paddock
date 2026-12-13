@@ -125,7 +125,7 @@ path = "~/library"
 		t.Fatal(err)
 	}
 	e := &Engine{Home: home}
-	if code, err := e.Run(t.Context(), p, engine.Options{}); err != nil || code != 0 {
+	if code, err := e.Run(t.Context(), p.Plan, engine.Options{}); err != nil || code != 0 {
 		t.Fatalf("Run = %d, %v", code, err)
 	}
 	if got, err := os.ReadFile(filepath.Join(home, "extra", "wrote")); err != nil || string(got) != "ok\n" {

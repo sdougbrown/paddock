@@ -21,7 +21,13 @@ type Profile struct {
 	Mounts      ProfileMounts             `toml:"mounts"`
 	Limits      Limits                    `toml:"limits"`
 	Claude      *ProfileClaude            `toml:"claude"`
+	Botfiles    map[string]Bundle         `toml:"botfiles"`
 	Hooks       *map[string]any           `toml:"hooks"`
+}
+
+type Bundle struct {
+	Path   string `toml:"path"`
+	Digest string `toml:"digest"`
 }
 
 type ProfileWorkspace struct {
@@ -79,6 +85,12 @@ var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 func (p *Profile) validate() error {
 	if p.Hooks != nil {
 		return fmt.Errorf("[hooks]: host hooks are not supported in v1")
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Botfiles)) {
+		b := p.Botfiles[name]
+		if !nameRe.MatchString(name) || b.Path == "" || !ValidDigest(b.Digest) {
+			return fmt.Errorf("botfiles.%q: expected a binding name, path and sha256 digest", name)
+		}
 	}
 	if !slices.Contains(engines, p.Engine) {
 		return fmt.Errorf("engine: %q is not supported (want one of %q)", p.Engine, engines)

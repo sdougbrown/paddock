@@ -21,6 +21,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/guest/pinit"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/resolve"
+	"github.com/sdougbrown/paddock/internal/trust"
 )
 
 // version is set at release time with -ldflags "-X main.version=<v>".
@@ -64,6 +65,7 @@ Operational failures exit 1; usage errors exit 2.`,
 			newPlanCmd(),
 			newRunCmd(),
 			newSetupCmd(),
+			newTrustCmd(),
 			newVersionCmd(),
 		},
 	}
@@ -94,6 +96,9 @@ func (paddockAdapter) Write(w io.Writer, result any) error {
 	case versionResult:
 		fmt.Fprintf(w, "paddock %s\n", r.version)
 		return nil
+	case trustResult:
+		_, err := io.WriteString(w, string(r))
+		return err
 	case nil:
 		return nil
 	default:
@@ -166,21 +171,24 @@ func newPlanCmd() *clicontract.Command {
 			if inv.Flags["profile"] == "" {
 				return nil, errors.New("--profile is required")
 			}
-			o := resolve.Options{
-				Profile:   inv.Flags["profile"],
-				Spec:      inv.Flags["spec"],
-				Workspace: inv.Flags["workspace"],
-				Phase:     inv.Flags["phase"],
-				Argv:      inv.Args,
-			}
+			o := projectOptions(inv)
+			o.Phase = inv.Flags["phase"]
 			p, err := resolvePlan(o)
 			if err != nil {
 				return nil, err
 			}
-			return p, nil
+			if p.Review != nil {
+				grant, err := (trust.Store{Root: p.TrustRoot}).Inspect(p.TrustKey)
+				if err != nil {
+					return nil, err
+				}
+				p.Project.Trust = grant.Status(p.Review)
+			}
+			return p.Plan, nil
 		},
 	}
 	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
+	adapterFlag(cmd)
 	planFlagDecls(cmd)
 	return cmd
 }
@@ -204,24 +212,23 @@ func newRunCmd() *clicontract.Command {
 			if len(inv.Args) > 0 && inv.Bools["verify"] {
 				return nil, errors.New("--verify takes no command")
 			}
-			o := resolve.Options{
-				Profile:      inv.Flags["profile"],
-				Spec:         inv.Flags["spec"],
-				Workspace:    inv.Flags["workspace"],
-				Phase:        "run",
-				Argv:         inv.Args,
-				OperatorOnly: inv.Bools["verify"],
-				CheckProject: checkWiredProject,
-			}
+			o := projectOptions(inv)
+			o.OperatorOnly = inv.Bools["verify"]
+			o.CheckProject = checkWiredProject
 			p, err := resolvePlan(o)
 			if err != nil {
 				return nil, err
+			}
+			if p.Review.NeedsConsent() {
+				if err := consent(ctx, p, o, inv.Bools["no-prompt"], os.Stdin, os.Stdout, stderr, func() error { return nil }); err != nil {
+					return nil, err
+				}
 			}
 			eng, err := newEngine(p.Engine)
 			if err != nil {
 				return nil, err
 			}
-			code, err := eng.Run(ctx, p, engine.Options{Verify: inv.Bools["verify"]})
+			code, err := eng.Run(ctx, p.Plan, engine.Options{Verify: inv.Bools["verify"]})
 			if err != nil {
 				return nil, err
 			}
@@ -232,6 +239,8 @@ func newRunCmd() *clicontract.Command {
 		},
 	}
 	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
+	cmd.Flags = append(cmd.Flags, clicontract.Flag{Name: "no-prompt", Kind: clicontract.Bool, Usage: "never prompt for project consent"})
+	adapterFlag(cmd)
 	planFlagDecls(cmd)
 	return cmd
 }
@@ -281,7 +290,7 @@ func newSetupCmd() *clicontract.Command {
 			if err != nil {
 				return nil, err
 			}
-			code, err := runSetup(ctx, eng, p, stderr)
+			code, err := runSetup(ctx, eng, p.Plan, stderr)
 			if err != nil {
 				return nil, err
 			}
@@ -332,7 +341,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // resolvePlan resolves o against the user's config root.
-func resolvePlan(o resolve.Options) (*plan.Plan, error) {
+func resolvePlan(o resolve.Options) (*resolve.Resolution, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("home directory: %w", err)

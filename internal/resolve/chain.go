@@ -156,6 +156,7 @@ type Setup struct {
 // Merged is the combined contents of a spec chain.
 type Merged struct {
 	Layers          []Layer
+	MiseSHA256      string
 	Egress          map[string][]string
 	Env             map[string]string
 	ContextRO       []string
@@ -170,6 +171,12 @@ func Merge(src SpecSource, chain []LoadedSpec) (*Merged, error) {
 	var settings map[string]any
 	for _, ls := range chain {
 		s := ls.Spec
+		if pin := s.Image.MiseSHA256; pin != "" {
+			if ls.Trust != TrustOperator || m.MiseSHA256 != "" {
+				return nil, fmt.Errorf("spec %q: image.mise_sha256: only one operator spec can pin mise", ls.Ref)
+			}
+			m.MiseSHA256 = pin
+		}
 		if s.Image.Dockerfile != "" {
 			df, err := src.Path(s.Image.Dockerfile)
 			if err != nil {

@@ -35,6 +35,54 @@ A matching spec that exists but is invalid is an error, not a fallback. If none 
 
 Repository-committed specs are not loaded in v1. The resolver rejects egress sets and managed settings in a repository-trust spec and requires it to extend an operator-trust spec. It does not restrict image layers, setup fields, or `context.readonly`; see [Security](../SECURITY.md).
 
+## Repository requirements
+
+`paddock plan --profile dev` inspects `paddock.toml` at the enclosing Git worktree root. With
+`--workspace`, discovery checks only the specified directory, and only if it is the worktree root.
+The manifest does not change the primary mount, the workdir, or operator spec selection. `--spec`
+still takes precedence over the origin-selected spec and the profile's `default_spec`.
+
+```toml
+version = 1
+protect = ["policy"]
+
+[setup]
+command = ["/bin/sh", "./scripts/prepare.sh"]
+inputs = ["scripts/prepare.sh"]
+```
+
+- `protect` adds read-only directories to the profile's protections. Paths are checkout-relative
+  and must resolve strictly inside the mounted primary workspace.
+- `[tools]` requests `mise.toml` or `.mise.toml` at the checkout root and requires `mise.lock`.
+  Set `tools.manifest` to one of those filenames if both are present. Paddock checks the lock for
+  the target without running mise. The plan separates requested and locked versions from installed
+  evidence, which is `unknown` at inspection time.
+- `[setup]` requires an argv and a list of checkout-relative inputs. Use `inputs = []` for no
+  checkout inputs. A listed directory includes its untracked, ignored, and dot entries. Links,
+  special files, overlapping inputs, Git metadata, and globs are not allowed. Trees are limited to
+  8,192 entries, 128 MiB of data, 64 levels and 4,096-byte paths. Each TOML input is limited to 1 MiB.
+- `[botfiles] bundle = "starter"` requests a named operator binding. The profile's
+  `[botfiles.starter]` table supplies `path` and `digest`, a `sha256:` pin for the canonical bundle
+  tree. The path must be outside the checkout and writable workspace roots. Use `--adapter NAME`
+  to select a named adapter; otherwise review covers only the shared configuration.
+
+The operator controls preparation egress through the profile's `network.setup` sets. An empty list
+means no egress for project prep, regardless of the worker's run policy. The operator spec can pin
+its `/usr/local/bin/mise` through `image.mise_sha256 = "sha256:<64 lowercase hex digits>"` on a spec
+that declares an image layer. Child specs cannot override the pin. A repository cannot configure
+egress, credentials, mounts, host hooks, an engine or an image.
+
+Use `paddock trust review --profile dev` to inspect the review and its digest. Use `paddock trust
+approve --profile dev --digest sha256:<full digest>` to remember the exact reviewed inputs. Pass
+the same `--workspace`, `--spec`, and `--adapter` selections to both commands when applicable.
+`paddock trust revoke --profile dev` revokes consent for the selected worktree and profile,
+regardless of adapter. Plan JSON reports the consent status and the sources of effective settings.
+
+This build does not execute project tools, setup or Botfiles requests. `run` refuses them even
+after approval. A protection-only manifest does not need consent. `run --verify`, `plan --phase
+setup`, and legacy `setup` use operator settings only. Without a manifest, existing behavior is
+unchanged. Supervisors that allocate a PTY should pass `run --no-prompt`.
+
 ## Profile keys
 
 All defaults below apply when the key is omitted. `engine` is required.

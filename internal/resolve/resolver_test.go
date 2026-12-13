@@ -348,7 +348,7 @@ func TestSetupPhaseDropsCredentials(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	names := func(p *plan.Plan) string {
+	names := func(p *Resolution) string {
 		var n []string
 		for _, e := range p.Env {
 			n = append(n, e.Name)
@@ -383,7 +383,7 @@ func TestWorkspaceReadonlySymlinks(t *testing.T) {
 	r, ws := testResolver(t, "", errors.New("no remote"))
 	real, _ := filepath.EvalSymlinks(ws)
 	repoDir := filepath.Join(real, "repo")
-	resolve := func() (*plan.Plan, error) {
+	resolve := func() (*Resolution, error) {
 		return r.Resolve(Options{Profile: "fixer", Spec: "afresh"})
 	}
 

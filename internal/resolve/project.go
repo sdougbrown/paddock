@@ -34,66 +34,67 @@ func gitPath(dir, flag string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-func discoverProject(ws string, explicit bool) (checkout, *projectTree, []byte, error) {
+func discoverCheckout(ws string, explicit bool) (checkout, error) {
 	// Do not search enclosing repositories for an explicit non-root workspace.
-	for dir := ws; ; dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+	marker := ws
+	for ; ; marker = filepath.Dir(marker) {
+		if filepath.Base(marker) == ".git" {
+			return checkout{}, nil
+		}
+		if _, err := os.Lstat(filepath.Join(marker, ".git")); err == nil {
 			break
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return checkout{}, nil, nil, fmt.Errorf("project discovery: %w", err)
+			return checkout{}, fmt.Errorf("project discovery: %w", err)
 		}
-		if explicit || dir == filepath.Dir(dir) {
-			return checkout{}, nil, nil, nil
+		if explicit || marker == filepath.Dir(marker) {
+			return checkout{}, nil
 		}
 	}
 	root, err := gitPath(ws, "--show-toplevel")
 	if err != nil {
-		// A repo's Git directory (including a linked-worktree gitdir) is not
-		// a checkout. An unusable Git context with a manifest must not fall back.
-		for dir := ws; ; dir = filepath.Dir(dir) {
-			if filepath.Base(dir) == ".git" {
-				return checkout{}, nil, nil, nil
-			}
-			_, manifestErr := os.Lstat(filepath.Join(dir, config.ProjectFile))
-			if !errors.Is(manifestErr, fs.ErrNotExist) {
-				return checkout{}, nil, nil, errors.New("project discovery: cannot identify Git checkout")
-			}
-			if explicit || dir == filepath.Dir(dir) {
-				return checkout{}, nil, nil, nil
-			}
+		if _, manifestErr := os.Lstat(filepath.Join(marker, config.ProjectFile)); !errors.Is(manifestErr, fs.ErrNotExist) {
+			return checkout{}, errors.New("project discovery: cannot identify Git checkout")
 		}
+		return checkout{}, nil
 	}
-	if explicit && root != ws {
-		a, err := os.Stat(root)
-		if err != nil {
-			return checkout{}, nil, nil, err
-		}
-		b, err := os.Stat(ws)
-		if err != nil {
-			return checkout{}, nil, nil, err
-		}
-		if !os.SameFile(a, b) {
-			return checkout{}, nil, nil, nil
-		}
-	}
-	t, err := openTree(root)
+	a, err := os.Stat(root)
 	if err != nil {
-		return checkout{}, nil, nil, fmt.Errorf("project discovery: %w", err)
+		return checkout{}, err
+	}
+	b, err := os.Stat(marker)
+	if err != nil {
+		return checkout{}, err
+	}
+	if !os.SameFile(a, b) {
+		if _, err := os.Lstat(filepath.Join(marker, config.ProjectFile)); !errors.Is(err, fs.ErrNotExist) {
+			return checkout{}, errors.New("project discovery: Git checkout differs from selected workspace")
+		}
+		return checkout{}, nil
+	}
+	gitDir, err := gitPath(ws, "--absolute-git-dir")
+	if err != nil {
+		return checkout{}, errors.New("project discovery: cannot identify per-worktree Git directory")
+	}
+	return checkout{root, gitDir}, nil
+}
+
+func discoverProject(scope checkout) (*projectTree, []byte, error) {
+	if scope.root == "" {
+		return nil, nil, nil
+	}
+	t, err := openTree(scope.root)
+	if err != nil {
+		return nil, nil, fmt.Errorf("project discovery: %w", err)
 	}
 	data, err := t.document(config.ProjectFile)
 	if err != nil {
 		t.root.Close()
 		if errors.Is(err, fs.ErrNotExist) {
-			return checkout{}, nil, nil, nil
+			return nil, nil, nil
 		}
-		return checkout{}, nil, nil, fmt.Errorf("%s: %w", config.ProjectFile, err)
+		return nil, nil, fmt.Errorf("%s: %w", config.ProjectFile, err)
 	}
-	gitDir, err := gitPath(ws, "--absolute-git-dir")
-	if err != nil {
-		t.root.Close()
-		return checkout{}, nil, nil, errors.New("project discovery: cannot identify per-worktree Git directory")
-	}
-	return checkout{root, gitDir}, t, data, nil
+	return t, data, nil
 }
 
 func protectProject(p *plan.Plan, project *config.Project, root, profilePath string) error {

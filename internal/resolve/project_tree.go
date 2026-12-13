@@ -40,6 +40,8 @@ type projectTree struct {
 	seen    map[string]observation
 	records []treeRecord
 	bytes   int64
+	absent  []string
+	blocked []string
 }
 
 func inputPath(path string) bool {
@@ -158,6 +160,9 @@ func (t *projectTree) observe(path string, st unix.Stat_t) error {
 func (t *projectTree) document(name string) ([]byte, error) {
 	f, st, err := openInput(t.root, name, unix.S_IFREG)
 	if err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			t.absent = append(t.absent, name)
+		}
 		return nil, err
 	}
 	defer f.Close()
@@ -194,6 +199,11 @@ func namesOf(f *os.File) ([]string, error) {
 func (t *projectTree) walk(parent *os.File, path string) error {
 	if !inputPath(path) {
 		return errors.New("noncanonical or over-limit input path")
+	}
+	for _, blocked := range t.blocked {
+		if _, inside := relInside(blocked, strings.ToLower(path)); inside {
+			return errors.New("input includes Git metadata")
+		}
 	}
 	f, st, err := openInput(parent, filepath.Base(path), 0)
 	if err != nil {
@@ -285,6 +295,12 @@ func (t *projectTree) revalidate() error {
 	b, err := fresh.Stat()
 	if err != nil || !os.SameFile(a, b) {
 		return errors.New("input root changed during capture")
+	}
+	for _, name := range t.absent {
+		var st unix.Stat_t
+		if err := unix.Fstatat(int(fresh.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); !errors.Is(err, unix.ENOENT) {
+			return errors.New("input appeared during capture")
+		}
 	}
 	for path, prior := range t.seen {
 		parent, err := t.directory(filepath.Dir(path))

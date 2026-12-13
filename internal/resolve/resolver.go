@@ -22,7 +22,9 @@ type Options struct {
 	Workspace    string // empty means the current directory
 	Phase        string // empty means plan.PhaseRun
 	Argv         []string
-	OperatorOnly bool                        // verification, not an ordinary run
+	OperatorOnly bool // verification, not an ordinary run
+	Adapter      string
+	ScopeOnly    bool                        // revoke does not depend on current requirements
 	CheckProject func(*config.Project) error // before reading any provisioning inputs
 }
 
@@ -40,8 +42,16 @@ func New(root config.Root, home string) *Resolver {
 	return &Resolver{Root: root, Source: RootSource{Root: root}, Home: home, Cwd: os.Getwd, Origin: GitOrigin}
 }
 
-// Resolve produces the Plan for one command.
-func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
+// Resolution separates the engine's plan from the owned review inputs.
+type Resolution struct {
+	*plan.Plan
+	Review    *Review
+	TrustRoot string
+	TrustKey  string
+}
+
+// Resolve produces the plan and project review for one command.
+func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 	phase := o.Phase
 	if phase == "" {
 		phase = plan.PhaseRun
@@ -62,12 +72,18 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	}
 	var project *config.Project
 	var scope checkout
+	var tree *projectTree
+	var data []byte
 	if phase == plan.PhaseRun && !o.OperatorOnly {
-		var tree *projectTree
-		var data []byte
-		scope, tree, data, err = discoverProject(ws, o.Workspace != "")
+		scope, err = discoverCheckout(ws, o.Workspace != "")
 		if err != nil {
 			return nil, err
+		}
+		if !o.ScopeOnly {
+			tree, data, err = discoverProject(scope)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if tree != nil {
 			defer tree.root.Close()
@@ -80,12 +96,12 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 					return nil, err
 				}
 			}
-			if err := tree.revalidate(); err != nil {
-				return nil, err
-			}
 		}
 	}
-	ref, err := r.selectSpec(o, prof, ws)
+	if project == nil && o.Adapter != "" {
+		return nil, errors.New("--adapter requires a project botfiles request")
+	}
+	ref, selection, err := r.selectSpec(o, prof, ws)
 	if err != nil {
 		return nil, err
 	}
@@ -120,9 +136,29 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	if p.Claude, err = r.claude(prof, merged, phase, p.Mounts); err != nil {
 		return nil, err
 	}
+	resolved := &Resolution{Plan: p}
+	if project != nil || (o.ScopeOnly && scope.root != "") {
+		resolved.TrustRoot, err = r.trustRoot(p.Mounts)
+		if err != nil {
+			return nil, err
+		}
+		resolved.TrustKey = scope.key(p.Profile)
+	}
 	if project != nil {
+		mountCount := len(p.Mounts)
 		if err := protectProject(p, project, scope.root, r.Root.ProfilePath(o.Profile)); err != nil {
 			return nil, err
+		}
+		resolved.Review, err = r.review(p, prof, merged, o, project, scope, tree, data)
+		if err != nil {
+			return nil, err
+		}
+		view := resolved.Review.Summary()
+		p.Project = &view
+		p.Sources = r.sources(p, prof, chain, selection, p.Mounts[:mountCount])
+		p.Sources["project.manifest"] = displayPaths([]string{filepath.Join(scope.root, config.ProjectFile)})[0]
+		if o.Workspace != "" {
+			p.Sources["workspace"] = "--workspace"
 		}
 	}
 	if len(merged.Setup.Command) > 0 {
@@ -145,7 +181,7 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	default:
 		p.Argv = append([]string{}, o.Argv...)
 	}
-	return p, nil
+	return resolved, nil
 }
 
 // workdir returns the process's symlink-resolved current directory when it is
@@ -189,9 +225,9 @@ func (r *Resolver) workspace(dir string) (string, error) {
 
 // selectSpec picks the spec: --spec, else the origin remote's
 // <owner>/<repo> if such a spec exists, else the profile default.
-func (r *Resolver) selectSpec(o Options, prof *config.Profile, ws string) (string, error) {
+func (r *Resolver) selectSpec(o Options, prof *config.Profile, ws string) (string, string, error) {
 	if o.Spec != "" {
-		return o.Spec, nil
+		return o.Spec, "--spec", nil
 	}
 	tried := []string{"no --spec"}
 	url, err := r.Origin(ws)
@@ -206,18 +242,18 @@ func (r *Resolver) selectSpec(o Options, prof *config.Profile, ws string) (strin
 		}
 		found, err := SpecExists(r.Source, ref)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if found {
-			return ref, nil
+			return ref, "git origin", nil
 		}
 		tried = append(tried, fmt.Sprintf("no spec %q for origin %q", ref, redactOrigin(url)))
 	}
 	if prof.DefaultSpec != "" {
-		return prof.DefaultSpec, nil
+		return prof.DefaultSpec, r.Root.ProfilePath(o.Profile) + " (default_spec)", nil
 	}
 	tried = append(tried, fmt.Sprintf("profile %q has no default_spec", o.Profile))
-	return "", fmt.Errorf("no spec selected: %s", strings.Join(tried, "; "))
+	return "", "", fmt.Errorf("no spec selected: %s", strings.Join(tried, "; "))
 }
 
 // modeName renders a workspace mode for error messages; an unset mode is ro.

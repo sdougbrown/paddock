@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+# Paddock owns the disposable HOME; only the real Podman client sees storage HOME.
+export HOME="$NATIVE_PODMAN_HOME"
+[ -z "${NATIVE_XDG_DATA_HOME+x}" ] || export XDG_DATA_HOME="$NATIVE_XDG_DATA_HOME"
+[ -z "${NATIVE_XDG_CONFIG_HOME+x}" ] || export XDG_CONFIG_HOME="$NATIVE_XDG_CONFIG_HOME"
+[ -z "${NATIVE_XDG_RUNTIME_DIR+x}" ] || export XDG_RUNTIME_DIR="$NATIVE_XDG_RUNTIME_DIR"
+[ -z "${NATIVE_CONTAINERS_STORAGE_CONF+x}" ] || export CONTAINERS_STORAGE_CONF="$NATIVE_CONTAINERS_STORAGE_CONF"
+for arg do
+    case "$arg" in
+        --remote=false|--default-mounts-file=*|--hooks-dir=*) continue ;;
+        info|container|stop|kill|rm) break ;;
+        image) test "$3" = inspect; break ;;
+        run)
+            offline= pull= prep= install= output=
+            for option do
+                case "$option" in
+                    --network=none) offline=yes ;;
+                    --pull=never) pull=yes ;;
+                    /paddock/prep/input) prep=yes ;;
+                    *:/paddock/prep/source:ro) install=yes ;;
+                    *:/paddock/prepared/*) case "$option" in *:ro) ;; *) output=${option%%:*} ;; esac ;;
+                esac
+            done
+            test "$offline:$pull" = yes:yes
+            if [ -n "$install" ]; then
+                test -d "$output" && test -z "$(ls -A "$output")" || exit 125
+                echo install >> "$NATIVE_EVENTS"
+            elif [ -n "$prep" ]; then echo setup >> "$NATIVE_EVENTS"; fi; break ;;
+        *) echo "unexpected native fixture Podman command: $arg" >&2; exit 125 ;;
+    esac
+done
+exec "$NATIVE_PODMAN" "$@"

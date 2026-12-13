@@ -53,16 +53,20 @@ func TestWorkerSecretsNotWrittenBeforeWatchdogClaim(t *testing.T) {
 	home, stage := t.TempDir(), t.TempDir()
 	p := &plan.Plan{Engine: "podman", Workdir: "/", Network: plan.Network{Policy: "none"}, Argv: []string{"true"}, Env: []plan.EnvVar{{Name: "SECRET", Source: plan.SourceEnv, Ref: "SECRET"}}}
 	called := false
+	inspected := make(chan struct{})
 	ops := ContainerOps{
 		EngineName: "podman", Home: home, StateRoot: stage,
 		Worker:    &engine.Worker{Lease: secretsLease{stage}},
 		Lookup:    func(string) (string, bool) { return "fixture", true },
 		Getenv:    func(string) string { return "" },
 		TestImage: "image", TestEntrypoint: "/bin/true",
-		Argv:      func(ContainerArgv) []string { return []string{"/bin/true"} },
-		Debugf:    func(string, ...any) {},
-		IsRunning: func(string) bool { return false },
+		Argv:   func(ContainerArgv) []string { return []string{"/bin/true"} },
+		Debugf: func(string, ...any) {},
+		// Keep the supervisor's zero-duration startup timeout from racing the
+		// check of what the watchdog sees immediately before START.
+		IsRunning: func(string) bool { <-inspected; return false },
 		RunLeased: func(_ context.Context, name, root string, _ *exec.Cmd, writeSecrets func() error) (LeasedResult, error) {
+			defer close(inspected)
 			called = true
 			file := filepath.Join(RunDirectories(root, name).Secrets, SecretsFile)
 			if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
@@ -77,12 +81,15 @@ func TestWorkerSecretsNotWrittenBeforeWatchdogClaim(t *testing.T) {
 			if data, err := os.ReadFile(file); err != nil || string(data) != "SECRET=fixture\n" {
 				t.Fatalf("staged secret = %q, %v", data, err)
 			}
-			return LeasedResult{Code: 1, Unclaimed: true}, errors.New("claim refused")
+			return LeasedResult{Code: 1}, errors.New("watchdog lost after claim")
 		},
 	}
 	_, err := ContainerRun(t.Context(), p, false, ops)
 	if !called {
 		t.Fatalf("leased launch not reached: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(RunDirectories(stage, "worker").Secrets, SecretsFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("secret remained after watchdog loss: %v", err)
 	}
 }
 

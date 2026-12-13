@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/sdougbrown/paddock/internal/filelock"
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
@@ -32,6 +33,9 @@ func CacheDir(home, ref, workdir, keyFile string) (string, error) {
 	sum, err := hashKeyFile(workdir, keyFile)
 	if err != nil {
 		return "", fmt.Errorf("setup.cache_key: %w", err)
+	}
+	if ref == "" {
+		ref = "_project"
 	}
 	return filepath.Join(CacheRoot(home), filepath.FromSlash(ref), hex.EncodeToString(sum)[:16]), nil
 }
@@ -141,12 +145,8 @@ func PrepareSetupCache(s *plan.SetupPlan) (hit bool, release func(), err error) 
 	if err := os.MkdirAll(filepath.Dir(s.CacheHost), 0o755); err != nil {
 		return false, release, err
 	}
-	lf, err := os.OpenFile(lockFile(s), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	lf, err := filelock.Acquire(lockFile(s))
 	if err != nil {
-		return false, release, fmt.Errorf("lock setup cache: %w", err)
-	}
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
-		lf.Close()
 		return false, release, fmt.Errorf("lock setup cache: %w", err)
 	}
 	var once sync.Once

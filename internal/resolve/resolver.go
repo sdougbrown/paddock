@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -72,7 +71,11 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	ref, err := r.selectSpec(o, prof, ws)
+	project, err := config.LoadProject(ws)
+	if err != nil {
+		return nil, err
+	}
+	ref, err := r.selectSpec(o, prof, ws, project != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +98,12 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	}
 
 	p := &plan.Plan{Profile: o.Profile, Spec: ref, Engine: engine, Phase: phase, Workspace: ws, Workdir: r.workdir(ws)}
+	proj := projectMerge{setup: merged.Setup}
+	if project != nil {
+		if proj, err = r.mergeProject(p, prof, merged, project); err != nil {
+			return nil, err
+		}
+	}
 	p.SpecChain = []string{}
 	for _, ls := range chain {
 		p.SpecChain = append(p.SpecChain, ls.Ref)
@@ -103,10 +112,10 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	for _, l := range merged.Layers {
 		p.Image.Layers = append(p.Image.Layers, plan.ImageLayer{Spec: l.Spec, Dockerfile: l.Dockerfile, Context: l.Context})
 	}
-	if p.Mounts, err = r.mounts(prof, merged, p); err != nil {
+	if p.Mounts, err = r.mounts(prof, merged, p, proj.readonly); err != nil {
 		return nil, err
 	}
-	if p.Env, err = r.env(prof, merged, phase); err != nil {
+	if p.Env, err = r.env(prof, merged, phase, proj.env); err != nil {
 		return nil, err
 	}
 	if p.Network, err = network(prof, merged, phase); err != nil {
@@ -116,8 +125,8 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	if p.Claude, err = r.claude(prof, merged, phase, p.Mounts); err != nil {
 		return nil, err
 	}
-	if len(merged.Setup.Command) > 0 {
-		if p.Setup, err = setupPlan(ref, merged.Setup); err != nil {
+	if len(proj.setup.Command) > 0 {
+		if p.Setup, err = setupPlan(ref, proj.setup); err != nil {
 			return nil, err
 		}
 	}
@@ -140,6 +149,13 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 			}
 		}
 		p.Argv = append([]string{}, o.Argv...)
+	}
+	if p.Tools != nil {
+		for _, mount := range p.Mounts {
+			if pathsOverlap(p.Tools.CacheGuest, mount.Guest) {
+				return nil, fmt.Errorf("tool cache %q overlaps mount at %q", p.Tools.CacheGuest, mount.Guest)
+			}
+		}
 	}
 	return p, nil
 }
@@ -248,7 +264,7 @@ func (r *Resolver) workspace(dir string) (string, error) {
 
 // selectSpec picks the spec: --spec, else the origin remote's
 // <owner>/<repo> if such a spec exists, else the profile default.
-func (r *Resolver) selectSpec(o Options, prof *config.Profile, ws string) (string, error) {
+func (r *Resolver) selectSpec(o Options, prof *config.Profile, ws string, hasProject bool) (string, error) {
 	if o.Spec != "" {
 		return o.Spec, nil
 	}
@@ -272,7 +288,7 @@ func (r *Resolver) selectSpec(o Options, prof *config.Profile, ws string) (strin
 		}
 		tried = append(tried, fmt.Sprintf("no spec %q for origin %q", ref, redactOrigin(url)))
 	}
-	if prof.DefaultSpec != "" {
+	if prof.DefaultSpec != "" || hasProject {
 		return prof.DefaultSpec, nil
 	}
 	tried = append(tried, fmt.Sprintf("profile %q has no default_spec", o.Profile))
@@ -375,9 +391,13 @@ func checkProtectedOverlap(label, root string, protected []operatorPath) error {
 	return nil
 }
 
-func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan.Mount, error) {
+func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan, extraReadonly []string) ([]plan.Mount, error) {
 	ws := p.Workspace
-	mounts, err := workspaceMounts(ws, "", prof.Workspace)
+	primary := prof.Workspace
+	if len(extraReadonly) > 0 {
+		primary.Readonly = append(append([]string(nil), primary.Readonly...), extraReadonly...)
+	}
+	mounts, err := workspaceMounts(ws, "", primary)
 	if err != nil {
 		return nil, err
 	}
@@ -520,7 +540,7 @@ func hasMount(ms []plan.Mount, p string) bool {
 
 // env lists the plan's environment. The setup phase runs dependency installs,
 // so it receives literals only: file and env sources are credentials.
-func (r *Resolver) env(prof *config.Profile, m *Merged, phase string) ([]plan.EnvVar, error) {
+func (r *Resolver) env(prof *config.Profile, m *Merged, phase string, projectEnv map[string]string) ([]plan.EnvVar, error) {
 	var out []plan.EnvVar
 	for _, name := range sortedKeys(prof.Env) {
 		kind, ref, err := ParseSource(prof.Env[name])
@@ -548,6 +568,9 @@ func (r *Resolver) env(prof *config.Profile, m *Merged, phase string) ([]plan.En
 			return nil, fmt.Errorf("env.%s: set by both the profile and the spec chain", name)
 		}
 		out = append(out, plan.EnvVar{Name: name, Source: plan.SourceLiteral, Value: m.Env[name]})
+	}
+	for _, name := range sortedKeys(projectEnv) {
+		out = append(out, plan.EnvVar{Name: name, Source: plan.SourceLiteral, Value: projectEnv[name]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	if out == nil {
@@ -669,14 +692,10 @@ func underReadonlyMount(mounts []plan.Mount, p string) bool {
 	return true
 }
 
-// guestCacheRoot is the guest directory every setup.cache_dir must lie under,
-// so a spec cannot place its read-write cache mount over other guest paths.
-const guestCacheRoot = "/var/cache/paddock/"
-
 func setupPlan(ref string, s Setup) (*plan.SetupPlan, error) {
 	sp := &plan.SetupPlan{Command: s.Command, CacheKeyFile: s.CacheKey, CacheDir: s.CacheDir}
-	if d := s.CacheDir; d != "" && (!path.IsAbs(d) || path.Clean(d) != d || !strings.HasPrefix(d, guestCacheRoot)) {
-		return nil, fmt.Errorf("spec %q: setup.cache_dir: %q must be a clean absolute path strictly under %s", ref, d, guestCacheRoot)
+	if err := config.CheckCacheDir(s.CacheDir); err != nil {
+		return nil, fmt.Errorf("spec %q: %w", ref, err)
 	}
 	if s.CacheKey != "" {
 		if _, ok := relInside(".", s.CacheKey); !ok {

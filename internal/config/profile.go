@@ -12,17 +12,18 @@ import (
 
 // Profile is a role profile: what a command may access.
 type Profile struct {
-	Engine      string                    `toml:"engine"`
-	DefaultSpec string                    `toml:"default_spec"`
-	Workspace   ProfileWorkspace          `toml:"workspace"`
-	Workspaces  map[string]NamedWorkspace `toml:"workspaces"`
-	Network     ProfileNetwork            `toml:"network"`
-	Env         map[string]string         `toml:"env"`
-	Mounts      ProfileMounts             `toml:"mounts"`
-	Limits      Limits                    `toml:"limits"`
-	Claude      *ProfileClaude            `toml:"claude"`
-	Botfiles    *ProfileBotfiles          `toml:"botfiles"`
-	Hooks       *map[string]any           `toml:"hooks"`
+	ProjectTrust string                    `toml:"project_trust"`
+	Engine       string                    `toml:"engine"`
+	DefaultSpec  string                    `toml:"default_spec"`
+	Workspace    ProfileWorkspace          `toml:"workspace"`
+	Workspaces   map[string]NamedWorkspace `toml:"workspaces"`
+	Network      ProfileNetwork            `toml:"network"`
+	Env          map[string]string         `toml:"env"`
+	Mounts       ProfileMounts             `toml:"mounts"`
+	Limits       Limits                    `toml:"limits"`
+	Claude       *ProfileClaude            `toml:"claude"`
+	Botfiles     *ProfileBotfiles          `toml:"botfiles"`
+	Hooks        *map[string]any           `toml:"hooks"`
 }
 
 type ProfileBotfiles struct {
@@ -100,6 +101,13 @@ func ValidEngine(name string) bool {
 var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 
 func (p *Profile) validate() error {
+	switch p.ProjectTrust {
+	case "":
+		p.ProjectTrust = "prompt"
+	case "prompt", "auto", "deny":
+	default:
+		return fmt.Errorf("project_trust: expected prompt, auto or deny")
+	}
 	if p.Hooks != nil {
 		return fmt.Errorf("[hooks]: host hooks are not supported in v1")
 	}

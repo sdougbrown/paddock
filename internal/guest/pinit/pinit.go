@@ -79,7 +79,7 @@ func initMain() error {
 	if err := initcfg.PrepareHome(initcfg.NewHomeFS("/", cfg), cfg); err != nil {
 		return err
 	}
-	env, err := initcfg.AgentEnv(os.Environ(), cfg.User, cfg.Env, secrets)
+	env, err := initcfg.AgentEnv(os.Environ(), cfg.User, cfg.Env, secrets, cfg.ExtraPath...)
 	if err != nil {
 		return err
 	}

@@ -47,10 +47,12 @@ runs the allowlist proxy as a separate uid, and installs a firewall the agent ca
    advisory: `git -C repo push -f` or `git push origin +HEAD:main` can get past a pattern, and
    `python3` with `urllib` gets past a `curl` deny. The mounts, credentials, and egress allowlist
    are the boundary.
-6. **Repository-trust specs are not loaded in v1.** `checkSpec` already rejects egress sets and
-   managed settings (and with them allow rules and hooks) from them. Before they are loaded, it must
-   also block `context.readonly` host mounts, `setup.command`, `setup.cache_dir`/`setup.cache_key`,
-   and image Dockerfiles.
+6. **Approving a project trusts executable code.** `paddock.toml` is not an operator spec. Approval
+   covers its bytes and those of the referenced mise config and adjacent `mise.lock`, not scripts
+   they invoke, package contents or future downloads. Review these inputs before granting trust;
+   `project_trust = "auto"` bypasses that check. Installers run under setup network policy. Tools
+   can shadow commands on PATH, and the read-only tool cache is shared across workspaces with the
+   same target, mise config and lock. Revocation doesn't delete installed tools.
 7. **The setup cache is shared between workspaces.** The host cache directory is keyed on the spec
    ref and a hash of the `setup.cache_key` file in the working directory (the workspace root or a
    subdirectory of it), and the workspace controls that file: copying another project's lockfile

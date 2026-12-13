@@ -1,4 +1,5 @@
 GO_LDFLAGS ?= -X main.version=dev
+INIT_ARCH ?= $(shell go env GOARCH)
 
 .PHONY: build build-init check test container-test vet fmtcheck lint verify
 
@@ -6,7 +7,7 @@ build:
 	go build -ldflags '$(GO_LDFLAGS)' -o ./bin/paddock ./cmd/paddock
 
 build-init:
-	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags '$(GO_LDFLAGS)' -o ./bin/paddock-init ./cmd/paddock
+	GOOS=linux GOARCH=$(INIT_ARCH) CGO_ENABLED=0 go build -ldflags '$(GO_LDFLAGS)' -o ./bin/paddock-init ./cmd/paddock
 
 # check runs the cli-contract black-box checker against the built binary: help,
 # unknown flags, unknown commands, and missing positionals, as a consumer drives

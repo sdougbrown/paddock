@@ -1,0 +1,88 @@
+package resolve
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"path/filepath"
+	"runtime"
+
+	"github.com/sdougbrown/paddock/internal/config"
+	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/trust"
+)
+
+type projectMerge struct {
+	readonly []string
+	env      map[string]string
+	setup    Setup
+}
+
+func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c *config.Project) (projectMerge, error) {
+	out := projectMerge{
+		readonly: append([]string(nil), c.Workspace.Readonly...),
+		env:      map[string]string{},
+		setup:    m.Setup,
+	}
+	for _, name := range sortedKeys(c.Env) {
+		_, profile := prof.Env[name]
+		_, spec := m.Env[name]
+		if profile || spec {
+			return out, fmt.Errorf("paddock.toml: env.%s already defined by profile or spec", name)
+		}
+		out.env[name] = c.Env[name]
+	}
+	if err := mergeSetup(&out.setup, c.Setup, "paddock.toml"); err != nil {
+		return out, err
+	}
+	digest, err := trust.Hash(c)
+	if err != nil {
+		return out, err
+	}
+	pr := &plan.ProjectPlan{Manifest: filepath.Join(p.Workspace, "paddock.toml"), Digest: digest, Policy: prof.ProjectTrust, Summary: trust.Summary(c)}
+	p.Project = pr
+	switch pr.Policy {
+	case "auto":
+		pr.Trusted = true
+	case "prompt":
+		pr.Trusted, err = (trust.Store{StateRoot: StateRoot(r.Home)}).Approved(p.Workspace, digest)
+		if err != nil {
+			return out, err
+		}
+	}
+	if c.Mise == "" && len(c.Tools) == 0 {
+		return out, nil
+	}
+	data := c.MiseTOML
+	if c.Mise == "" {
+		var b bytes.Buffer
+		b.WriteString("[tools]\n")
+		for _, name := range sortedKeys(c.Tools) {
+			fmt.Fprintf(&b, "%q = %q\n", name, c.Tools[name])
+		}
+		data = b.Bytes()
+	}
+	target := "linux-" + runtime.GOARCH
+	switch p.Engine {
+	case "apple-container":
+		target = "linux-arm64"
+	case "bwrap":
+		target = runtime.GOOS + "-" + runtime.GOARCH
+	}
+	h := sha256.New()
+	for _, part := range [][]byte{[]byte(target), data, c.MiseLock} {
+		fmt.Fprintf(h, "%d\n", len(part))
+		h.Write(part)
+	}
+	key := fmt.Sprintf("%x", h.Sum(nil)[:8])
+	host := filepath.Join(CacheRoot(r.Home), "tools", target, key)
+	guest := "/var/cache/paddock/tools"
+	if p.Engine == "bwrap" {
+		guest = host
+	}
+	t := &plan.ToolsPlan{Hash: key, Target: target, MiseTOML: data, MiseLock: c.MiseLock, CacheHost: host, CacheGuest: guest}
+	// An already installed toolchain doesn't need setup egress.
+	t.Network, t.NetworkError = network(prof, m, plan.PhaseSetup)
+	p.Tools = t
+	return out, nil
+}

@@ -245,21 +245,18 @@ func newRunCmd() *clicontract.Command {
 	return cmd
 }
 
-func checkWiredProject(p *config.Project) error {
-	var unwired []string
-	if p.Tools != nil {
-		unwired = append(unwired, "tools")
-	}
-	if p.Setup != nil {
-		unwired = append(unwired, "setup")
-	}
-	if p.Botfiles != nil {
-		unwired = append(unwired, "botfiles")
-	}
-	if len(unwired) > 0 {
-		return fmt.Errorf("%s: project %s not wired in this build; use paddock plan to inspect the request", config.ProjectFile, strings.Join(unwired, ", "))
+func checkWiredProject(features []string) error {
+	if reason := projectUnavailable(features); reason != "" {
+		return fmt.Errorf("%s: %s; use paddock plan to inspect the request", config.ProjectFile, reason)
 	}
 	return nil
+}
+
+func projectUnavailable(features []string) string {
+	if len(features) == 0 {
+		return ""
+	}
+	return "project " + strings.Join(features, ", ") + " not wired in this build"
 }
 
 // newSetupCmd runs the spec's setup command in a paddock with the dependency

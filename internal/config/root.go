@@ -76,7 +76,7 @@ func (r Root) ProfilePath(name string) string {
 
 // LoadProfile reads and validates profiles/<name>.toml.
 func (r Root) LoadProfile(name string) (*Profile, error) {
-	if !ValidRef(name) || strings.Contains(name, "/") {
+	if !ValidProfile(name) {
 		return nil, fmt.Errorf("invalid profile name %q", name)
 	}
 	var p Profile
@@ -85,6 +85,9 @@ func (r Root) LoadProfile(name string) (*Profile, error) {
 	}
 	return &p, nil
 }
+
+// ValidProfile reports whether name is a single safe profile name.
+func ValidProfile(name string) bool { return ValidRef(name) && !strings.Contains(name, "/") }
 
 // SpecPath is the file a spec ref loads from.
 func (r Root) SpecPath(ref string) string {

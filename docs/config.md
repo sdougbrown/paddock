@@ -76,10 +76,13 @@ Use `paddock trust review --profile dev` to inspect the review and its digest. U
 approve --profile dev --digest sha256:<full digest>` to remember the exact reviewed inputs. Pass
 the same `--workspace`, `--spec`, and `--adapter` selections to both commands when applicable.
 `paddock trust revoke --profile dev` revokes consent for the selected worktree and profile,
-regardless of adapter. Plan JSON reports the consent status and the sources of effective settings.
+regardless of adapter. It does not require the launch configuration files. Plan JSON reports the
+sources of effective settings even without a manifest, and reports consent status when a
+manifest is present.
 
-This build does not execute project tools, setup or Botfiles requests. `run` refuses them even
-after approval. A protection-only manifest does not need consent. `run --verify`, `plan --phase
+This build does not execute project tools, setup or Botfiles requests. Approval stores consent
+but does not make those features runnable. Unknown runtime targets can be inspected but not
+approved. A protection-only manifest does not need consent. `run --verify`, `plan --phase
 setup`, and legacy `setup` use operator settings only. Without a manifest, existing behavior is
 unchanged except for the writable-bind safety rule below. Supervisors that allocate a PTY should
 pass `run --no-prompt`.

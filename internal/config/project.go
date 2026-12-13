@@ -7,6 +7,21 @@ import (
 
 const ProjectFile = "paddock.toml"
 
+// Provisioning lists requested features that need more than checkout mounts.
+func (p *Project) Provisioning() []string {
+	var features []string
+	if p.Tools != nil {
+		features = append(features, "tools")
+	}
+	if p.Setup != nil {
+		features = append(features, "setup")
+	}
+	if p.Botfiles != nil {
+		features = append(features, "botfiles")
+	}
+	return features
+}
+
 // Project declares requirements, never operator access.
 type Project struct {
 	Version  int              `toml:"version"`

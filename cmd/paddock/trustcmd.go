@@ -59,9 +59,6 @@ func manageTrust(ctx context.Context, inv clicontract.Invocation, action string)
 	}
 	store := trust.Store{Root: p.TrustRoot}
 	if action == "revoke" {
-		if p.TrustKey == "" {
-			return nil, errors.New("no selected Git checkout to revoke")
-		}
 		if err := store.Revoke(ctx, p.TrustKey); err != nil {
 			return nil, err
 		}
@@ -70,17 +67,24 @@ func manageTrust(ctx context.Context, inv clicontract.Invocation, action string)
 	if p.Review == nil {
 		return nil, errors.New("no project manifest in the selected checkout")
 	}
+	var availability string
+	if reason := projectUnavailable(p.Review.Provisioning()); reason != "" {
+		availability = reason + "; approval does not make these features runnable.\n"
+	}
 	if action == "approve" {
 		if err := store.Approve(ctx, p.Review, inv.Flags["digest"], freshReview(o, p.TrustRoot)); err != nil {
 			return nil, err
 		}
-		return trustResult("Approved " + p.Review.Digest() + " for this checkout and profile.\n"), nil
+		if !p.Review.NeedsConsent() {
+			availability = "No project provisioning requested; no consent required.\n"
+		}
+		return trustResult("Consent stored for " + p.Review.Digest() + " for this checkout and profile.\n" + availability), nil
 	}
 	grant, err := store.Inspect(p.TrustKey)
 	if err != nil {
 		return nil, err
 	}
-	return trustResult(trust.Review(p.Review, grant)), nil
+	return trustResult(trust.Review(p.Review, grant) + availability), nil
 }
 
 func freshReview(o resolve.Options, root string) func() (*resolve.Review, error) {

@@ -54,4 +54,15 @@ url = "` + url + `"
 			}
 		})
 	}
+	t.Run("unknown target", func(t *testing.T) {
+		got, err := DecodeMise("mise.toml", []byte(conf), []byte(lock), "", nil)
+		if err != nil || len(got) != 1 || got[0].Locked != "1.2.3" || got[0].Checksum != "" || got[0].URL != "" {
+			t.Fatalf("unknown target must not select an artifact: %+v %v", got, err)
+		}
+		for _, bad := range []string{strings.Replace(lock, `specifiers = ["1.2.3"]`, `specifiers = ["9.0.0"]`, 1), lock + "unexpected = 'invalid'\n"} {
+			if _, err := DecodeMise("mise.toml", []byte(conf), []byte(bad), "", nil); err == nil {
+				t.Fatal("unknown target skipped lock structure validation")
+			}
+		}
+	})
 }

@@ -47,6 +47,9 @@ func TestBwrapReal(t *testing.T) {
 		Argv: []string{"bash", "-c",
 			`cp "$HOME/.claude.json" home-proof.txt; cp "$HOME/.claude/CLAUDE.md" seed-proof.txt; cp "$HOME/.claude/settings.json" settings-proof.txt; echo ok > wrote.txt; [ -n "$TOKEN" ] && printf '%s' "$TOKEN" > token.txt; timeout 2 bash -c 'exec 3<>/dev/tcp/example.com/443' 2>/dev/null && echo network-up > net.txt || echo no-network > net.txt`},
 	}
+	tdir := resolve.RunTranscriptDir(home, p)
+	p.Argv[2] += `; printf '%s' 'worker transcript marker' > "$HOME/.claude/projects/$1/proof.txt"`
+	p.Argv = append(p.Argv, "bash", filepath.Base(tdir))
 	t.Setenv("BWRAP_REAL_TOKEN", "real-secret")
 	code, err := e.Run(t.Context(), p, engine.Options{})
 	if err != nil || code != 0 {
@@ -66,9 +69,8 @@ func TestBwrapReal(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(ws, "home-proof.txt")); err != nil || !strings.Contains(string(b), "hasCompletedOnboarding") {
 		t.Errorf("seeded .claude.json = %q, %v", b, err)
 	}
-	tdir := filepath.Join(home, ".claude", "projects")
-	if _, err := os.Stat(tdir); err != nil {
-		t.Errorf("transcript dir missing at the host path: %v", err)
+	if b, err := os.ReadFile(filepath.Join(tdir, "proof.txt")); err != nil || string(b) != "worker transcript marker" {
+		t.Errorf("host transcript after guest cleanup = %q, %v", b, err)
 	}
 	// The seeded file and the pinned settings reach the home; the managed
 	// settings never touch the host's /etc.

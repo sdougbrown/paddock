@@ -52,7 +52,7 @@ func put(t *testing.T, path, body string) {
 func TestProjectDiscovery(t *testing.T) {
 	r, ws, o := projectResolver(t)
 	p, err := r.Resolve(o)
-	if err != nil || p.Project != nil || len(p.Sources) != 0 {
+	if err != nil || p.Project != nil || p.Sources["workspace"] != "current directory" || p.Sources["project"] != "" {
 		t.Fatalf("absent manifest: %v, %+v", err, p)
 	}
 	manifest := filepath.Join(ws, "paddock.toml")
@@ -241,6 +241,28 @@ func TestTrustInputDrift(t *testing.T) {
 	put(t, file, "replaced")
 	if err := tree.revalidate(); err == nil {
 		t.Fatal("same-content inode replacement was not detected")
+	}
+}
+
+func TestProjectUnknownTarget(t *testing.T) {
+	r, ws, o := projectResolver(t)
+	r.arch = "386"
+	put(t, filepath.Join(ws, "paddock.toml"), "version=1\n[tools]\n")
+	put(t, filepath.Join(ws, "mise.toml"), "[tools]\nnode='22'\n")
+	put(t, filepath.Join(ws, "mise.lock"), "lockfile_version=3\n[[tools.node]]\nversion='22.16.0'\nbackend='node'\nspecifiers=['22']\n")
+	p, err := r.Resolve(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Project.Prepare.Target != "unknown" || !strings.Contains(p.Review.BlockedReason(), "runtime target is unknown") {
+		t.Fatalf("unknown target must be inspectable but not approvable: %+v", p.Project.Prepare)
+	}
+	if got := p.Project.Requirements.Tools.Versions[0]; got.Locked != "22.16.0" || got.TargetResolved != "unknown" {
+		t.Fatalf("unknown target selected a runtime artifact: %+v", got)
+	}
+	r.arch = "amd64"
+	if _, err := r.Resolve(o); err == nil || !strings.Contains(err.Error(), "missing matching target entry") {
+		t.Fatalf("known target missing its lock: %v", err)
 	}
 }
 

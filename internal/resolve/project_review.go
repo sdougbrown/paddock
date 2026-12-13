@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -34,17 +33,13 @@ type Review struct {
 	network                                  plan.Network
 	limits                                   plan.Limits
 	engine                                   string
+	provisioning                             []string
 }
 
-func (r *Review) Digest() string        { return r.view.Prepare.Digest }
-func (r *Review) BlockedReason() string { return r.view.Prepare.BlockedReason }
-func (r *Review) NeedsConsent() bool {
-	if r == nil {
-		return false
-	}
-	rq := r.view.Requirements
-	return rq.Tools != nil || rq.Setup != nil || rq.Botfiles != nil
-}
+func (r *Review) Digest() string         { return r.view.Prepare.Digest }
+func (r *Review) BlockedReason() string  { return r.view.Prepare.BlockedReason }
+func (r *Review) NeedsConsent() bool     { return r != nil && len(r.provisioning) != 0 }
+func (r *Review) Provisioning() []string { return slices.Clone(r.provisioning) }
 func (r *Review) Key() string {
 	return r.scope.key(r.profile)
 }
@@ -227,7 +222,7 @@ func (r *Review) block(reason string) {
 }
 
 func (r *Resolver) review(p *plan.Plan, prof *config.Profile, m *Merged, o Options, pr *config.Project, scope checkout, tree *projectTree, data []byte) (*Review, error) {
-	v := &Review{scope: scope, profile: p.Profile, manifest: data, engine: p.Engine, limits: p.Limits}
+	v := &Review{scope: scope, profile: p.Profile, manifest: data, engine: p.Engine, limits: p.Limits, provisioning: pr.Provisioning()}
 	execPrep := pr.Tools != nil || pr.Setup != nil
 	v.network = plan.Network{Policy: initcfg.PolicyNone, Hosts: []string{}, Sets: []string{}}
 	if execPrep && len(prof.Network.Setup) > 0 {
@@ -239,13 +234,12 @@ func (r *Resolver) review(p *plan.Plan, prof *config.Profile, m *Merged, o Optio
 		}
 		v.network = n
 	}
-	target, miseTarget := projectTarget(p.Engine)
+	target, miseTarget := projectTarget(p.Engine, r.arch)
 	v.view = plan.Project{Manifest: config.ProjectFile, Version: pr.Version, Trust: "missing", Prepare: plan.ProjectPrepare{Target: target, Network: v.network.Policy, AllowedHosts: v.network.Hosts}}
-	if execPrep && (miseTarget == "" || p.Engine != config.EnginePodman || target != "linux/amd64") {
-		v.block("executable preparation has no supported target for this engine")
-	}
 	if (execPrep || pr.Botfiles != nil) && target == "unknown" {
 		v.block("runtime target is unknown")
+	} else if execPrep && (p.Engine != config.EnginePodman || target != "linux/amd64") {
+		v.block("executable preparation has no supported target for this engine")
 	}
 	req := &v.view.Requirements
 	req.Protect = displayPaths(pr.Protect)
@@ -368,8 +362,7 @@ func (v *Review) captureMise(tree *projectTree, cfg *config.ProjectTools, target
 	return name, nil
 }
 
-func projectTarget(engine string) (target, mise string) {
-	arch := runtime.GOARCH
+func projectTarget(engine, arch string) (target, mise string) {
 	if engine == config.EngineAppleContainer {
 		arch = "arm64"
 	}
@@ -515,9 +508,15 @@ func checkBundle(tree []treeRecord, adapter string) error {
 }
 
 // Sources tracks ownership, not data from the files.
-func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []LoadedSpec, selection string, beforeProtect []plan.Mount) map[string]string {
+func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []LoadedSpec, selection string, o Options, beforeProtect int) map[string]string {
 	prof := r.Root.ProfilePath(p.Profile)
-	out := map[string]string{"profile": prof, "engine": prof, "spec": selection, "workspace": "current directory", "workdir": "current directory within workspace, otherwise workspace", "phase": "default: run", "project": config.ProjectFile, "limits": "engine defaults", "network.policy": "default: none"}
+	out := map[string]string{"profile": prof, "engine": prof, "spec": selection, "workspace": "current directory", "workdir": "current directory within workspace, otherwise workspace", "phase": "default: run", "limits": "engine defaults", "network.policy": "default: none"}
+	if o.Workspace != "" {
+		out["workspace"] = "--workspace"
+	}
+	if o.Phase != "" {
+		out["phase"] = "selected: " + p.Phase
+	}
 	if profile.Network.Policy != "" {
 		out["network.policy"] = prof
 	}
@@ -534,12 +533,16 @@ func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []Loaded
 	}
 	for i, m := range p.Mounts {
 		key := fmt.Sprintf("mounts.%d", i)
-		if i >= len(beforeProtect) {
+		if p.Project != nil && i >= beforeProtect {
 			out[key] = config.ProjectFile
 			continue
 		}
 		out[key] = prof
 		for _, s := range chain {
+			if p.Phase == plan.PhaseSetup && p.Setup.CacheHost != "" && m.Host == p.Setup.CacheHost && m.Guest == p.Setup.CacheDir && s.Spec.Setup.CacheDir != "" {
+				out[key] = r.Root.SpecPath(s.Ref)
+				continue
+			}
 			if slices.Contains(s.Spec.Context.Readonly, m.Host) {
 				out[key] = r.Root.SpecPath(s.Ref)
 			}
@@ -564,11 +567,15 @@ func (r *Resolver) sources(p *plan.Plan, profile *config.Profile, chain []Loaded
 			out["network.egress."+k] = path
 		}
 	}
-	if p.Project.Requirements.Botfiles != nil {
-		out["project.requirements.botfiles"] = prof
-	}
-	if len(profile.Network.Setup) > 0 {
-		out["project.prepare.allowed_hosts"] = prof
+	if p.Project != nil {
+		out["project"] = config.ProjectFile
+		req := p.Project.Requirements
+		if req.Botfiles != nil {
+			out["project.requirements.botfiles"] = prof
+		}
+		if (req.Tools != nil || req.Setup != nil) && len(profile.Network.Setup) > 0 {
+			out["project.prepare.allowed_hosts"] = prof
+		}
 	}
 	return out
 }

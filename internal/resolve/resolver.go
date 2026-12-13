@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -24,8 +25,8 @@ type Options struct {
 	Argv         []string
 	OperatorOnly bool // verification, not an ordinary run
 	Adapter      string
-	ScopeOnly    bool                        // revoke does not depend on current requirements
-	CheckProject func(*config.Project) error // before reading any provisioning inputs
+	ScopeOnly    bool                 // resolve only the trust key and store location
+	CheckProject func([]string) error // before reading any provisioning inputs
 }
 
 // Resolver builds Plans from a config root.
@@ -35,11 +36,12 @@ type Resolver struct {
 	Home   string
 	Cwd    func() (string, error)
 	Origin func(dir string) (string, error)
+	arch   string
 }
 
 // New returns a Resolver reading operator specs from root.
 func New(root config.Root, home string) *Resolver {
-	return &Resolver{Root: root, Source: RootSource{Root: root}, Home: home, Cwd: os.Getwd, Origin: GitOrigin}
+	return &Resolver{Root: root, Source: RootSource{Root: root}, Home: home, Cwd: os.Getwd, Origin: GitOrigin, arch: runtime.GOARCH}
 }
 
 // Resolution separates the engine's plan from the owned review inputs.
@@ -52,6 +54,9 @@ type Resolution struct {
 
 // Resolve produces the plan and project review for one command.
 func (r *Resolver) Resolve(o Options) (*Resolution, error) {
+	if o.ScopeOnly {
+		return r.resolveScope(o)
+	}
 	phase := o.Phase
 	if phase == "" {
 		phase = plan.PhaseRun
@@ -79,11 +84,9 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !o.ScopeOnly {
-			tree, data, err = discoverProject(scope)
-			if err != nil {
-				return nil, err
-			}
+		tree, data, err = discoverProject(scope)
+		if err != nil {
+			return nil, err
 		}
 		if tree != nil {
 			defer tree.root.Close()
@@ -92,7 +95,7 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 				return nil, err
 			}
 			if o.CheckProject != nil {
-				if err := o.CheckProject(project); err != nil {
+				if err := o.CheckProject(project.Provisioning()); err != nil {
 					return nil, err
 				}
 			}
@@ -137,16 +140,11 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 		return nil, err
 	}
 	resolved := &Resolution{Plan: p}
-	if project != nil || (o.ScopeOnly && scope.root != "") {
-		home, err := filepath.EvalSymlinks(r.Home)
-		if err != nil {
-			return nil, fmt.Errorf("trust: resolve home: %w", err)
-		}
-		resolved.TrustRoot = TrustRoot(home)
-		resolved.TrustKey = scope.key(p.Profile)
-	}
+	mountCount := len(p.Mounts)
 	if project != nil {
-		mountCount := len(p.Mounts)
+		if err := r.setTrustScope(resolved, scope, p.Profile); err != nil {
+			return nil, err
+		}
 		if err := protectProject(p, project, scope.root, r.Root.ProfilePath(o.Profile)); err != nil {
 			return nil, err
 		}
@@ -156,11 +154,6 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 		}
 		view := resolved.Review.Summary()
 		p.Project = &view
-		p.Sources = r.sources(p, prof, chain, selection, p.Mounts[:mountCount])
-		p.Sources["project.manifest"] = displayPaths([]string{filepath.Join(scope.root, config.ProjectFile)})[0]
-		if o.Workspace != "" {
-			p.Sources["workspace"] = "--workspace"
-		}
 	}
 	if len(merged.Setup.Command) > 0 {
 		if p.Setup, err = setupPlan(ref, merged.Setup); err != nil {
@@ -185,7 +178,43 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 	if err := CheckTrustMounts(r.Home, p.Mounts, RunTranscriptDir(r.Home, p), RunsRoot(StateRoot(r.Home))); err != nil {
 		return nil, err
 	}
+	p.Sources = r.sources(p, prof, chain, selection, o, mountCount)
+	if p.Project != nil {
+		p.Sources["project.manifest"] = displayPaths([]string{filepath.Join(scope.root, config.ProjectFile)})[0]
+	}
 	return resolved, nil
+}
+
+func (r *Resolver) resolveScope(o Options) (*Resolution, error) {
+	if !config.ValidProfile(o.Profile) {
+		return nil, fmt.Errorf("invalid profile name %q", o.Profile)
+	}
+	ws, err := r.workspace(o.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := discoverCheckout(ws, o.Workspace != "")
+	if err != nil {
+		return nil, err
+	}
+	if scope.root == "" {
+		return nil, errors.New("no selected Git checkout to revoke")
+	}
+	p := &Resolution{}
+	if err := r.setTrustScope(p, scope, o.Profile); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (r *Resolver) setTrustScope(p *Resolution, scope checkout, profile string) error {
+	home, err := filepath.EvalSymlinks(r.Home)
+	if err != nil {
+		return fmt.Errorf("trust: resolve home: %w", err)
+	}
+	p.TrustRoot = TrustRoot(home)
+	p.TrustKey = scope.key(profile)
+	return nil
 }
 
 // workdir returns the process's symlink-resolved current directory when it is

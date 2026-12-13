@@ -22,7 +22,7 @@ func Review(r *resolve.Review, grant *Grant) string {
 	}
 	if req := p.Requirements.Setup; req != nil {
 		program, count := r.SetupCommand()
-		fmt.Fprintf(&b, "  setup: executes reviewed argv with program %q (%d arguments including program), checkout inputs %q\n", program, count, req.Inputs)
+		fmt.Fprintf(&b, "  setup: requests program %q (%d arguments including program), checkout inputs %q\n", program, count, req.Inputs)
 	}
 	if req := p.Requirements.Botfiles; req != nil {
 		fmt.Fprintf(&b, "  botfiles: operator bundle %q", req.Bundle)
@@ -35,8 +35,12 @@ func Review(r *resolve.Review, grant *Grant) string {
 	if len(p.Requirements.Protect) > 0 {
 		fmt.Fprintf(&b, "  protect (read-only): %q\n", p.Requirements.Protect)
 	}
-	fmt.Fprintf(&b, "  prep network: %s; authorized hosts %q; no credentials or writable host mounts\n", p.Prepare.Network, p.Prepare.AllowedHosts)
-	fmt.Fprintf(&b, "  trust: %s\n", grant.Status(r))
+	if r.NeedsConsent() {
+		fmt.Fprintf(&b, "  prep network: %s; authorized hosts %q; no credentials or writable host mounts\n", p.Prepare.Network, p.Prepare.AllowedHosts)
+		fmt.Fprintf(&b, "  trust: %s\n", grant.Status(r))
+	} else {
+		fmt.Fprintln(&b, "  No project provisioning requested; no consent required.")
+	}
 	if grant != nil && !grant.Revoked && grant.Digest != r.Digest() {
 		now := r.Facets()
 		keys := map[string]bool{}

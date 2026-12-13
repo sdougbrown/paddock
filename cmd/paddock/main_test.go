@@ -46,6 +46,14 @@ func TestPlanCommand(t *testing.T) {
 	if strings.Join(p.Argv, " ") != "claude" || p.Phase != "run" {
 		t.Errorf("argv %q phase %q", p.Argv, p.Phase)
 	}
+	if p.Project != nil || p.Sources["spec"] != "--spec" || p.Sources["workspace"] != "--workspace" || !strings.HasSuffix(p.Sources["profile"], "/profiles/fixer.toml") {
+		t.Errorf("plan without manifest lost its provenance: %s", stdout.String())
+	}
+	for key := range p.Sources {
+		if key == "project" || strings.HasPrefix(key, "project.") {
+			t.Errorf("fictitious project source %q", key)
+		}
+	}
 
 	stdout.Reset()
 	stderr.Reset()

@@ -49,6 +49,7 @@ func (p *lockDocument) validate() error {
 
 type lockArtifact struct{ checksum, url string }
 
+// DecodeMise with no target validates the documents for inspection only.
 func DecodeMise(name string, data, lock []byte, target string, hosts []string) ([]LockedTool, error) {
 	var requested miseDocument
 	if err := decodeProject(name, data, &requested); err != nil {
@@ -112,6 +113,13 @@ func DecodeMise(name string, data, lock []byte, target string, hosts []string) (
 		}
 		if item.Backend != name || len(item.Specifiers) != 1 || item.Specifiers[0] != version {
 			return nil, errors.New("mise.lock: stale backend or specifier; regenerate the lock outside Paddock")
+		}
+		if target == "" {
+			if http && manifestURL == "" {
+				return nil, errors.New("mise.lock: manifest and lock HTTP URLs must both be present and identical")
+			}
+			tools = append(tools, LockedTool{Name: name, Requested: version, Locked: item.Version})
+			continue
 		}
 		artifact, ok := item.Platforms[target]
 		if !ok {

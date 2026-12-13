@@ -30,7 +30,7 @@ The binaries are not notarized. `gh` and `curl` downloads carry no quarantine at
 
 ## Commands
 
-`plan`, `run`, and `setup` take `--profile <name>` (required), `--spec <ref>` (otherwise selected from Git origin or the profile default), and `--workspace <dir>` (default: current directory). Put flags before `--` and the command.
+`plan`, `run`, and `setup` take `--profile <name>` (required), `--spec <ref>` (otherwise selected from Git origin or the profile default), `--workspace <dir>` (default: current directory), and `--engine <name>` (override the sandbox engine: `apple-container`, `podman`, or `bwrap`; otherwise the profile's `engine`, `PADDOCK_ENGINE`, or the host default). Put flags before `--` and the command.
 
 - `paddock plan [flags] [-- command ...]` prints the resolved plan as JSON. `--phase run|setup` defaults to `run`; a setup plan takes no command.
 - `paddock run [flags] -- command ...` starts the command. `--verify` runs isolation checks instead and takes no command.

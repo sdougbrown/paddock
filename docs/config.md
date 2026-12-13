@@ -37,11 +37,11 @@ Repository-committed specs are not loaded in v1. The resolver rejects egress set
 
 ## Profile keys
 
-All defaults below apply when the key is omitted. `engine` is required.
+All defaults below apply when the key is omitted. `engine` is required unless the host's default engine is enough: omitted or `"auto"` picks the node's engine.
 
 | Key | Type and default | Validation and effect |
 | --- | --- | --- |
-| `engine` | string; no default | `"apple-container"`, `"podman"` or `"bwrap"`. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits. |
+| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"bwrap"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
 | `default_spec` | string; empty | Valid spec reference. Used only after origin selection fails. |
 | `workspace.mode` | string; `"ro"` | `"ro"` or `"rw"`. Mounts the workspace at the same path in the guest, read-only or read-write in both phases. Setup requires `"rw"`. |
 | `workspace.readonly` | array of strings; `[]` | Relative paths inside the workspace. Each must resolve to an existing directory inside it, including after symlink resolution. Mounts each at its host path read-only, even when the workspace is writable. |

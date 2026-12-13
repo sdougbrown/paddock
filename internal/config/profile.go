@@ -73,15 +73,29 @@ type ProfileClaude struct {
 	Agents    string   `toml:"agents"`
 }
 
-// Engines supported in v1.
+// Engines supported in v1. EngineAuto defers the choice to the node: the
+// resolver picks --engine, PADDOCK_ENGINE, or the OS default.
 const (
 	EngineAppleContainer = "apple-container"
 	EnginePodman         = "podman"
 	EngineBwrap          = "bwrap"
+	EngineAuto           = "auto"
 )
 
-// engines lists every supported engine name.
+// engines lists the concrete engine names.
 var engines = []string{EngineAppleContainer, EnginePodman, EngineBwrap}
+
+// Engines returns the concrete engine names, not including EngineAuto.
+func Engines() []string { return slices.Clone(engines) }
+
+// engineChoices lists every value a profile's engine may hold.
+var engineChoices = append(slices.Clip(slices.Clone(engines)), EngineAuto)
+
+// ValidEngine reports whether name is a supported engine value: a concrete
+// engine or EngineAuto.
+func ValidEngine(name string) bool {
+	return slices.Contains(engineChoices, name)
+}
 
 var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 
@@ -97,11 +111,15 @@ func (p *Profile) validate() error {
 			return fmt.Errorf("botfiles.adapter: invalid adapter name")
 		}
 	}
-	if !slices.Contains(engines, p.Engine) {
-		return fmt.Errorf("engine: %q is not supported (want one of %q)", p.Engine, engines)
+	if p.Engine != "" && !ValidEngine(p.Engine) {
+		return fmt.Errorf("engine: %q is not supported (want one of %q)", p.Engine, engineChoices)
 	}
-	if err := CheckEngineCapabilities(p.Engine, p.Network.Policy, p.Limits); err != nil {
-		return err
+	// A profile without a concrete engine skips the capability check here; the
+	// resolver re-runs it once the node's engine is resolved.
+	if p.Engine != "" && p.Engine != EngineAuto {
+		if err := CheckEngineCapabilities(p.Engine, p.Network.Policy, p.Limits); err != nil {
+			return err
+		}
 	}
 	if err := p.Workspace.validate("workspace"); err != nil {
 		return err

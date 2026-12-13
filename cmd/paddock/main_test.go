@@ -96,6 +96,43 @@ func TestPlanCommandNeedsHome(t *testing.T) {
 	}
 }
 
+func TestPlanCommandEngineFlag(t *testing.T) {
+	ws := planFixture(t)
+	t.Setenv("PADDOCK_ENGINE", "")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"plan", "--profile", "auto", "--spec", "afresh", "--workspace", ws, "--engine", "podman", "--", "claude"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	var p plan.Plan
+	if err := json.Unmarshal(stdout.Bytes(), &p); err != nil {
+		t.Fatalf("stdout is not a plan: %v\n%s", err, stdout.String())
+	}
+	if p.Engine != "podman" {
+		t.Errorf("engine = %q, want podman", p.Engine)
+	}
+
+	stdout.Reset()
+	code = run([]string{"plan", "--profile", "auto", "--spec", "afresh", "--workspace", ws, "--engine", "docker"}, &stdout, &stderr)
+	if code == 0 || !strings.Contains(stderr.String(), "--engine") || !strings.Contains(stderr.String(), "docker") {
+		t.Errorf("bad --engine: exit %d, stderr %q", code, stderr.String())
+	}
+
+	// The env override fills in for --engine on the auto profile.
+	t.Setenv("PADDOCK_ENGINE", "podman")
+	stdout.Reset()
+	code = run([]string{"plan", "--profile", "auto", "--spec", "afresh", "--workspace", ws}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &p); err != nil {
+		t.Fatalf("stdout is not a plan: %v\n%s", err, stdout.String())
+	}
+	if p.Engine != "podman" {
+		t.Errorf("engine = %q, want podman from PADDOCK_ENGINE", p.Engine)
+	}
+}
+
 func TestPlanCommandSelectsSpecFromOrigin(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")

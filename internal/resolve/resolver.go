@@ -138,10 +138,11 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 	}
 	resolved := &Resolution{Plan: p}
 	if project != nil || (o.ScopeOnly && scope.root != "") {
-		resolved.TrustRoot, err = r.trustRoot(p.Mounts)
+		home, err := filepath.EvalSymlinks(r.Home)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("trust: resolve home: %w", err)
 		}
+		resolved.TrustRoot = TrustRoot(home)
 		resolved.TrustKey = scope.key(p.Profile)
 	}
 	if project != nil {
@@ -180,6 +181,9 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 		p.Argv = append([]string{}, p.Setup.Command...)
 	default:
 		p.Argv = append([]string{}, o.Argv...)
+	}
+	if err := CheckTrustMounts(r.Home, p.Mounts, RunTranscriptDir(r.Home, p), RunsRoot(StateRoot(r.Home))); err != nil {
+		return nil, err
 	}
 	return resolved, nil
 }

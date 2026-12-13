@@ -13,8 +13,36 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
-	"github.com/sdougbrown/paddock/internal/runstage"
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
+
+func TestBwrapTrustMountsPreflight(t *testing.T) {
+	home, ws := t.TempDir(), t.TempDir()
+	p := &plan.Plan{
+		Workdir: ws,
+		Claude:  plan.ClaudePlan{PersistTranscripts: true},
+		Env:     []plan.EnvVar{{Name: "SECRET", Source: plan.SourceEnv, Ref: "SECRET"}},
+	}
+	tdir := resolve.RunTranscriptDir(home, p)
+	trust := resolve.TrustRoot(home)
+	if err := os.MkdirAll(filepath.Dir(tdir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(trust, tdir); err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{
+		Home:     home,
+		hostUser: func() (initcfg.User, error) { return initcfg.User{UID: 1000}, nil },
+		Getenv:   func(string) string { t.Error("read credentials before refusing the writable bind"); return "" },
+	}
+	if code, err := e.Run(t.Context(), p, engine.Options{}); code != 1 || err == nil || !strings.Contains(err.Error(), "overlaps reserved trust storage") {
+		t.Fatalf("exit=%d: %v", code, err)
+	}
+	if _, err := os.Stat(resolve.StateRoot(home)); !os.IsNotExist(err) {
+		t.Fatalf("refusal created state: %v", err)
+	}
+}
 
 // fakeBwrap returns a fake bwrap CLI that logs its argv and dumps the child
 // environment to a file, then exits with the status in FAKE_EXIT.
@@ -154,15 +182,15 @@ func TestRunStagesHomeAndDeliversSecretsOffArgv(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dir, "claude-dump", ".claude.json")); err != nil || !strings.Contains(string(b), "hasCompletedOnboarding") {
 		t.Errorf(".claude.json = %q, %v", b, err)
 	}
-	if target, err := os.Readlink(filepath.Join(dir, "claude-dump", ".claude", "projects")); err != nil || target != filepath.Dir(runstage.TranscriptDir(home, ws)) {
-		t.Errorf("projects symlink = %q, %v; want %q", target, err, filepath.Dir(runstage.TranscriptDir(home, ws)))
+	if target, err := os.Readlink(filepath.Join(dir, "claude-dump", ".claude", "projects")); err != nil || target != filepath.Dir(resolve.TranscriptDir(home, ws)) {
+		t.Errorf("projects symlink = %q, %v; want %q", target, err, filepath.Dir(resolve.TranscriptDir(home, ws)))
 	}
 	// The guest resolves ~/.claude/projects/<enc> to the canonical path.
-	enc := filepath.Base(runstage.TranscriptDir(home, ws))
+	enc := filepath.Base(resolve.TranscriptDir(home, ws))
 	projects := filepath.Join(dir, "claude-dump", ".claude", "projects", enc)
 	// Resolve both sides: macOS resolves /var to /private/var, and the
 	// comparison is about reaching the same directory, not the spelling.
-	want, err := filepath.EvalSymlinks(runstage.TranscriptDir(home, ws))
+	want, err := filepath.EvalSymlinks(resolve.TranscriptDir(home, ws))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +225,7 @@ func TestRunFailsClosedAndCleansUp(t *testing.T) {
 	p3 := testPlan(home, ws)
 	p3.Claude.Enabled = true
 	p3.Claude.PersistTranscripts = true
-	tdir := runstage.TranscriptDir(home, ws)
+	tdir := resolve.TranscriptDir(home, ws)
 	p3.Mounts = append(p3.Mounts, plan.Mount{Host: tdir, Guest: tdir})
 	if _, err := e.Run(t.Context(), p3, engine.Options{}); err == nil || !strings.Contains(err.Error(), "paddock-managed") {
 		t.Errorf("transcript mount: err = %v; want a collision error", err)

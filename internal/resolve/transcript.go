@@ -1,4 +1,4 @@
-package runstage
+package resolve
 
 import (
 	"path/filepath"
@@ -6,7 +6,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/sdougbrown/paddock/internal/plan"
-	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // maxProjectDirName is the length, in UTF-16 code units, past which Claude
@@ -16,7 +15,7 @@ const maxProjectDirName = 200
 // TranscriptDir returns the directory Claude Code keeps session transcripts
 // for workdir in: <home>/.claude/projects/<projectDirName(workdir)>.
 func TranscriptDir(home, workdir string) string {
-	return filepath.Join(resolve.TranscriptRoot(home), projectDirName(workdir))
+	return filepath.Join(TranscriptRoot(home), projectDirName(workdir))
 }
 
 // RunTranscriptDir is empty when the launch has no persistent Claude state.

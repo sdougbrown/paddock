@@ -145,7 +145,7 @@ func (s Store) open(create bool) (*os.File, error) {
 	for range 4 {
 		home = filepath.Dir(home)
 	}
-	if filepath.Join(resolve.StateRoot(home), "trust") != s.Root {
+	if resolve.TrustRoot(home) != s.Root {
 		return nil, errors.New("trust: invalid state path")
 	}
 	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC

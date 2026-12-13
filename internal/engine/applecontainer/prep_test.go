@@ -14,6 +14,7 @@ import (
 
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -329,7 +330,7 @@ func TestWorkdirDrivesArgvTranscriptAndTrust(t *testing.T) {
 		Network: plan.Network{Policy: "none"},
 		Claude:  plan.ClaudePlan{Enabled: true, PersistTranscripts: true},
 	}
-	tdir := runstage.RunTranscriptDir("/Users/u", p)
+	tdir := resolve.RunTranscriptDir("/Users/u", p)
 	if want := "/Users/u/.claude/projects/-run-x-review"; tdir != want {
 		t.Errorf("transcript dir = %q, want %q", tdir, want)
 	}

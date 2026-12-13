@@ -29,8 +29,11 @@ func NewRunName() (string, error) {
 	return "paddock-" + hex.EncodeToString(b[:]), nil
 }
 
+// RunRoot derives the path checked before creating a run's directories.
+func RunRoot(stateRoot, name string) string { return filepath.Join(resolve.RunsRoot(stateRoot), name) }
+
 func CreateRunDirs(stateRoot, name string) (RunDirs, error) {
-	root := filepath.Join(stateRoot, "runs", name)
+	root := RunRoot(stateRoot, name)
 	d := RunDirs{
 		Root:    root,
 		State:   filepath.Join(root, "state"),

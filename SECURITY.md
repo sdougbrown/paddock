@@ -30,9 +30,12 @@ target, and operator prep capabilities. It is not a code audit or proof of sandb
 build refuses all project provisioning requests on `run`, regardless of the grant state.
 
 Grants are scoped to the canonical worktree root, its per-worktree Git directory, and the operator
-profile. The private trust directory cannot overlap a writable workspace in a project resolution.
-Updates are serialized and replace the record atomically. Changed inputs need a new grant;
-revocation denies future authorizations but does not terminate a worker or remove artifacts.
+profile. All launches, including those without a manifest, refuse writable binds that overlap
+the reserved trust directory or can redirect its path. The guard checks workspace, cache, and
+transcript paths even before trust state exists. It does not revoke mounts held by workers that
+were already running, or defend against an operator concurrently reconfiguring host mount paths.
+Updates are serialized and replace the record atomically. Changed inputs need a new grant.
+Revocation denies future authorizations but does not terminate a worker or remove artifacts.
 
 An inline consent prompt requires foreground controlling-terminal input, output and diagnostics.
 A supervisor can allocate a PTY, so a terminal does not prove human intent. Use `--no-prompt` in

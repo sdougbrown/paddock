@@ -13,6 +13,7 @@ import (
 	"github.com/sdougbrown/paddock/images"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 func writeTree(t *testing.T, files map[string]string) string {
@@ -48,7 +49,7 @@ func TestTranscriptDirEncoding(t *testing.T) {
 		"/w/" + strings.Repeat("c", 300):                          "-w-" + strings.Repeat("c", 197) + "-klqcw7",
 	}
 	for ws, enc := range cases {
-		got := TranscriptDir("/home/u", ws)
+		got := resolve.TranscriptDir("/home/u", ws)
 		if want := filepath.Join("/home/u/.claude/projects", enc); got != want {
 			t.Errorf("TranscriptDir(%q) = %q, want %q", ws, got, want)
 		}

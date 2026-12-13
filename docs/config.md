@@ -81,7 +81,13 @@ regardless of adapter. Plan JSON reports the consent status and the sources of e
 This build does not execute project tools, setup or Botfiles requests. `run` refuses them even
 after approval. A protection-only manifest does not need consent. `run --verify`, `plan --phase
 setup`, and legacy `setup` use operator settings only. Without a manifest, existing behavior is
-unchanged. Supervisors that allocate a PTY should pass `run --no-prompt`.
+unchanged except for the writable-bind safety rule below. Supervisors that allocate a PTY should
+pass `run --no-prompt`.
+
+Paddock refuses writable binds overlapping `$HOME/.local/state/paddock/trust`, even before the
+trust directory exists. The check covers aliases, legacy setup caches, and Claude transcript
+destinations. A read-write `$HOME` workspace now fails even without `paddock.toml`. Use a disjoint
+checkout under `$HOME` or a read-only home mount instead.
 
 ## Profile keys
 

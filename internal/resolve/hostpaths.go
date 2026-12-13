@@ -11,38 +11,106 @@ import (
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
-func (r *Resolver) trustRoot(mounts []plan.Mount) (string, error) {
-	home, err := filepath.EvalSymlinks(r.Home)
+// TrustRoot returns the reserved location regardless of whether grants exist.
+func TrustRoot(home string) string { return filepath.Join(StateRoot(home), "trust") }
+
+// CheckTrustMounts checks plan mounts and engine-owned writable sources.
+func CheckTrustMounts(home string, mounts []plan.Mount, writable ...string) error {
+	reserved, err := protectedPaths(TrustRoot(home), true)
 	if err != nil {
-		return "", fmt.Errorf("trust: resolve home: %w", err)
+		return fmt.Errorf("trust: resolve reserved storage: %w", err)
 	}
-	root := filepath.Join(StateRoot(home), "trust")
-	aliases, err := protectedPaths(root, false)
-	if err != nil {
-		return "", fmt.Errorf("trust: resolve state path: %w", err)
+	checkBind := func(host string) error {
+		if host == "" {
+			return nil
+		}
+		for part := range strings.SplitSeq(host, string(filepath.Separator)) {
+			if part == ".." {
+				return fmt.Errorf("trust: writable bind %q contains parent traversal", host)
+			}
+		}
+		sources, err := protectedPaths(host, true)
+		if err != nil {
+			return fmt.Errorf("trust: resolve writable bind %q: %w", host, err)
+		}
+		for _, source := range sources {
+			if source.dependency {
+				continue
+			}
+			for _, storage := range reserved {
+				check := hostPathsOverlap
+				if storage.dependency {
+					check = hostPathContains
+				}
+				overlap, err := check(source.path, storage.path)
+				if err == nil && !overlap && !storage.dependency {
+					overlap, err = prospectiveOverlap(source.path, storage.path)
+				}
+				if err != nil {
+					return fmt.Errorf("trust: compare writable bind %q: %w", host, err)
+				}
+				if overlap {
+					return fmt.Errorf("writable bind %q overlaps reserved trust storage", host)
+				}
+			}
+		}
+		return nil
 	}
 	for _, m := range mounts {
-		if m.ReadOnly {
-			continue
-		}
-		for _, alias := range aliases {
-			check := hostPathsOverlap
-			if alias.dependency {
-				check = hostPathContains
-			}
-			overlap, err := check(m.Host, alias.path)
-			if err != nil || overlap {
-				return "", errors.New("trust: state overlaps a writable workspace")
+		if !m.ReadOnly {
+			if err := checkBind(m.Host); err != nil {
+				return err
 			}
 		}
 	}
-	return root, nil
+	for _, host := range writable {
+		if err := checkBind(host); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Missing names have no inode to compare. Reserve case-equivalent suffixes
+// under the same existing directory rather than guessing its case rules.
+func prospectiveOverlap(a, b string) (bool, error) {
+	anchor := func(path string) (os.FileInfo, []string, error) {
+		var suffix []string
+		for {
+			info, err := os.Lstat(path)
+			if !errors.Is(err, fs.ErrNotExist) {
+				return info, suffix, err
+			}
+			suffix = append(suffix, filepath.Base(path))
+			path = filepath.Dir(path)
+		}
+	}
+	aDir, aSuffix, err := anchor(a)
+	if err != nil {
+		return false, err
+	}
+	bDir, bSuffix, err := anchor(b)
+	if err != nil {
+		return false, err
+	}
+	if len(aSuffix) == 0 || len(bSuffix) == 0 || !os.SameFile(aDir, bDir) {
+		return false, nil
+	}
+	for i := range min(len(aSuffix), len(bSuffix)) {
+		if !strings.EqualFold(aSuffix[len(aSuffix)-1-i], bSuffix[len(bSuffix)-1-i]) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // StateRoot returns the default host directory for per-run state.
 func StateRoot(home string) string {
 	return filepath.Join(home, ".local", "state", "paddock")
 }
+
+// RunsRoot holds disposable run state, separate from trust records.
+func RunsRoot(stateRoot string) string { return filepath.Join(stateRoot, "runs") }
 
 // TranscriptRoot returns the host directory containing Claude transcripts.
 func TranscriptRoot(home string) string {

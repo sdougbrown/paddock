@@ -17,6 +17,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -41,7 +42,7 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if o.Verify {
 		return 1, errors.New("verify is not supported by the bwrap engine: there is no paddock-init to run the guest checks")
 	}
-	tdir := runstage.RunTranscriptDir(e.Home, p)
+	tdir := resolve.RunTranscriptDir(e.Home, p)
 	if err := runstage.CheckMountTargets(p, []string{tdir}); err != nil {
 		return 1, err
 	}
@@ -56,11 +57,14 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if u.UID <= 0 {
 		return 1, fmt.Errorf("the bwrap engine needs an unprivileged invoking user; uid %d would give the agent root", u.UID)
 	}
-	secrets, err := runstage.ResolveSecrets(p.Env, e.lookup)
+	name, err := runstage.NewRunName()
 	if err != nil {
 		return 1, err
 	}
-	name, err := runstage.NewRunName()
+	if err := resolve.CheckTrustMounts(e.Home, p.Mounts, tdir, runstage.RunRoot(e.StateRoot, name)); err != nil {
+		return 1, err
+	}
+	secrets, err := runstage.ResolveSecrets(p.Env, e.lookup)
 	if err != nil {
 		return 1, err
 	}

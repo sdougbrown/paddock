@@ -20,13 +20,32 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if err := e.defaults(); err != nil {
 		return 1, err
 	}
-	ops := e.containerOps()
+	var hooksDir string
+	prep := o.Preparation
+	if prep != nil {
+		if prep.Lease == nil {
+			return 1, errors.New("preparation requires a lease")
+		}
+		copy := *e
+		copy.local = true
+		e = &copy
+		stage, err := prep.Lease.Stage()
+		if err != nil {
+			return 1, err
+		}
+		hooksDir, err = os.MkdirTemp(stage, "hooks-")
+		if err != nil {
+			return 1, err
+		}
+	}
+	ops := e.containerOps(hooksDir)
 	if prep := o.Preparation; prep != nil {
 		if o.Verify || prep.Lease == nil || prep.Stdout == nil || prep.Stderr == nil || !config.ValidDigest(prep.Image.ID) || prep.Image.OS != "linux" || prep.Image.Arch != "amd64" || p.Engine != config.EnginePodman || p.Phase != plan.PhaseSetup || len(p.Env) != 0 || p.Claude.Enabled || len(p.Claude.SeedFiles) != 0 || len(p.Claude.ManagedSettings) != 0 || (p.Network.Policy != initcfg.PolicyNone && p.Network.Policy != initcfg.PolicyAllowlist) {
 			return 1, errors.New("invalid container preparation request")
 		}
 		ops.Preparation = prep
 		ops.ConfirmAbsent = e.confirmAbsent
+		ops.ClientExitSettled = func(code int) bool { return clientExitSettled(code, e.Sudo) }
 		ops.EnsureImages = func(context.Context, *plan.Plan) (string, string, string, error) {
 			return e.stageInit(prep.Image.ID)
 		}
@@ -39,7 +58,7 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 
 // containerOps carries the podman CLI's shape into the shared container
 // sequence.
-func (e *Engine) containerOps() runstage.ContainerOps {
+func (e *Engine) containerOps(hooksDir string) runstage.ContainerOps {
 	return runstage.ContainerOps{
 		EngineName:       config.EnginePodman,
 		RunLabel:         "podman run",
@@ -87,6 +106,7 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 				Args:        s.Args,
 				Preparation: s.Preparation,
 				NetworkNone: s.NetworkNone,
+				HooksDir:    hooksDir,
 			})
 		},
 	}

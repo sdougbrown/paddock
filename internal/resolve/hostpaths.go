@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -17,13 +19,80 @@ func TrustRoot(home string) string { return filepath.Join(StateRoot(home), "trus
 
 func PreparedRoot(home string) string { return filepath.Join(CacheRoot(home), "prepared") }
 
-// CheckPreparedMounts keeps the store out of ordinary mounts, including read-only aliases.
-func CheckPreparedMounts(home string, mounts []plan.Mount) error {
-	var sources []string
-	for _, m := range mounts {
-		sources = append(sources, m.Host)
+// PreparedMaskTargets computes where an ordinary read-only ancestor bind
+// would expose the store. Other aliases must be refused, not masked.
+func PreparedMaskTargets(home string, mounts []plan.Mount, writable ...string) ([]string, error) {
+	root := PreparedRoot(home)
+	if err := checkStorageMounts(root, "prepared", "writable bind", writable); err != nil {
+		return nil, err
 	}
-	return checkStorageMounts(PreparedRoot(home), "prepared", "bind", sources)
+	paths, err := protectedPaths(root, true)
+	if err != nil {
+		return nil, err
+	}
+	canonical := paths[len(paths)-1].path
+	var targets []string
+	for i, m := range mounts {
+		if !m.ReadOnly {
+			if err := checkStorageMounts(root, "prepared", "writable bind", []string{m.Host}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		sources, err := protectedPaths(m.Host, true)
+		if errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		source := sources[len(sources)-1].path
+		rel, inside := relInside(source, canonical)
+		if !inside || rel == "." {
+			if err := checkStorageMounts(root, "prepared", "bind", []string{m.Host}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !path.IsAbs(m.Guest) || path.Clean(m.Guest) != m.Guest {
+			return nil, errors.New("ambiguous prepared storage guest mask")
+		}
+		target := path.Join(m.Guest, filepath.ToSlash(rel))
+		if err := (plan.Mount{Guest: target}).Check(); err != nil {
+			return nil, errors.New("prepared storage mask overlaps an engine path")
+		}
+		for j, other := range mounts {
+			if i == j {
+				continue
+			}
+			g := path.Clean(other.Guest)
+			if g == target || strings.HasPrefix(g, target+"/") || (j > i && (g == "/" || strings.HasPrefix(target, g+"/"))) {
+				return nil, errors.New("ambiguous mount overlaps a prepared storage mask")
+			}
+		}
+		targets = append(targets, target)
+	}
+	slices.Sort(targets)
+	return slices.Compact(targets), nil
+}
+
+// ReservePreparedRoot creates only the private mountpoint, without metadata.
+func ReservePreparedRoot(home string) (string, error) {
+	if !filepath.IsAbs(home) {
+		return "", errors.New("prepared storage requires an absolute home")
+	}
+	root := PreparedRoot(home)
+	if err := os.MkdirAll(filepath.Dir(root), 0700); err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(root, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	info, err := os.Lstat(root)
+	if err != nil || info.Mode() != fs.ModeDir|0700 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return "", errors.New("prepared storage requires a private operator directory")
+	}
+	return filepath.EvalSymlinks(root)
 }
 
 // CheckTrustMounts checks plan mounts and engine-owned writable sources.

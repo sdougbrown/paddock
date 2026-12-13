@@ -21,13 +21,18 @@ type runSpec struct {
 	Args        []string // arguments after the image
 	Preparation bool
 	NetworkNone bool
+	HooksDir    string
 }
 
 // runArgv builds the argument vector for `podman run`. label=disable keeps
 // the bind mounts readable on SELinux-enforcing hosts; sig-proxy=false keeps
 // signal delivery single-sourced in forwardSignals.
 func (e *Engine) runArgv(s runSpec) []string {
-	a := append(e.invocation(), "run", "--rm")
+	a := e.invocation()
+	if s.Preparation {
+		a = append(a, "--default-mounts-file=/dev/null", "--hooks-dir="+s.HooksDir)
+	}
+	a = append(a, "run", "--rm")
 	if !s.Preparation {
 		a = append(a, "-i")
 	}
@@ -38,9 +43,13 @@ func (e *Engine) runArgv(s runSpec) []string {
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"--security-opt", "label=disable", "--sig-proxy=false")
 	if s.Preparation {
-		a = append(a, "--pull=never", "--http-proxy=false", "--image-volume=ignore", "--log-driver=none")
+		a = append(a, "--pull=never", "--http-proxy=false", "--image-volume=ignore", "--log-driver=none",
+			"--env-host=false", "--no-healthcheck", "--systemd=false", "--sdnotify=ignore",
+			"--pid=private", "--ipc=private", "--uts=private", "--cgroupns=private", "--userns=host", "--user=0")
 		if s.NetworkNone {
 			a = append(a, "--network=none")
+		} else {
+			a = append(a, "--network=bridge")
 		}
 	}
 	if s.CPUs > 0 {

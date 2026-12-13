@@ -67,7 +67,8 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	if err != nil {
 		return 1, err
 	}
-	if err := resolve.CheckPreparedMounts(e.Home, p.Mounts); err != nil {
+	maskTargets, err := resolve.PreparedMaskTargets(e.Home, p.Mounts, tdir, runstage.RunRoot(e.StateRoot, name))
+	if err != nil {
 		return 1, err
 	}
 	secrets, err := runstage.ResolveSecrets(p.Env, e.lookup)
@@ -124,6 +125,11 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 			}
 		}
 	}
+	masks, err := runstage.PreparedMasks(e.Home, maskTargets, dirs, true)
+	if err != nil {
+		return 1, err
+	}
+	mounts = append(mounts, masks...)
 	argv := e.runArgv(runSpec{
 		NetNone: p.Network.Policy == initcfg.PolicyNone,
 		Mounts:  mounts,

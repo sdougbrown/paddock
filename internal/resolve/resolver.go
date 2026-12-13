@@ -191,7 +191,7 @@ func (r *Resolver) Resolve(o Options) (*Resolution, error) {
 	if err := CheckTrustMounts(r.Home, p.Mounts, RunTranscriptDir(r.Home, p), RunsRoot(StateRoot(r.Home))); err != nil {
 		return nil, err
 	}
-	if err := CheckPreparedMounts(r.Home, p.Mounts); err != nil {
+	if _, err := PreparedMaskTargets(r.Home, p.Mounts, RunTranscriptDir(r.Home, p), RunsRoot(StateRoot(r.Home))); err != nil {
 		return nil, err
 	}
 	p.Sources = r.sources(p, prof, chain, selection, o)

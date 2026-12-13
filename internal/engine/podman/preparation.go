@@ -10,9 +10,12 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 )
 
+func clientExitSettled(code int, sudo bool) bool { return !sudo || code < 128 }
+
 // PinnedImage resolves only existing local images. Subsequent runs pass the
 // immutable ID to Podman rather than looking up the tag again.
-func (e *Engine) PinnedImage(ctx context.Context, tag string) (engine.Image, error) {
+func (e Engine) PinnedImage(ctx context.Context, tag string) (engine.Image, error) {
+	e.local = true
 	out, err := e.cliOutput(ctx, "info", "--format", "{{.Host.Security.Rootless}} {{.Version.Version}}")
 	runtime := strings.Fields(string(out))
 	if err != nil || len(runtime) != 2 || runtime[0] != "false" {

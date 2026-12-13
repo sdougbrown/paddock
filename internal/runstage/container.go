@@ -30,9 +30,10 @@ type Finisher interface{ Finish() }
 type ContainerOps struct {
 	// EngineName is the plan engine this runtime serves; the plan check and
 	// the start error name it.
-	EngineName    string
-	Preparation   *engine.Preparation
-	ConfirmAbsent func(name string) error
+	EngineName        string
+	Preparation       *engine.Preparation
+	ConfirmAbsent     func(name string) error
+	ClientExitSettled func(code int) bool
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
 	// Test hooks: a non-empty TestImage skips image builds and the
@@ -123,8 +124,10 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	if err != nil {
 		return 1, err
 	}
+	var maskTargets []string
 	if prep == nil {
-		if err := resolve.CheckPreparedMounts(ops.Home, p.Mounts); err != nil {
+		maskTargets, err = resolve.PreparedMaskTargets(ops.Home, p.Mounts, tdir, RunRoot(ops.StateRoot, name))
+		if err != nil {
 			return 1, err
 		}
 	}
@@ -201,6 +204,11 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	if err != nil {
 		return 1, err
 	}
+	masks, err := PreparedMasks(ops.Home, maskTargets, dirs, false)
+	if err != nil {
+		return 1, err
+	}
+	mounts = append(mounts, masks...)
 	// pinit marks the config's transcript dir writable for the agent.
 	st, err := Stage(p, u, ops.Getenv, tdir, dirs, mounts, verify)
 	if err != nil {
@@ -297,7 +305,7 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 		settled = waitErr == nil
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
-				settled = ws.Exited() && ws.ExitStatus() < 128
+				settled = ws.Exited() && ops.ClientExitSettled(ws.ExitStatus())
 			}
 		}
 	}

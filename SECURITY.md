@@ -36,6 +36,14 @@ its snapshot, read-only tools and a fresh output; the run's workspace, credentia
 policy are not carried over. Published outputs are mounted read-only at their install paths.
 Uncertain teardown retains the generation and staging rather than making them collectible.
 This is not support for online installation, arbitrary mise backends, or Apple/Bubblewrap prep.
+Podman preparation disables automatic host mounts, OCI hooks and health checks. It refuses to
+launch if the local Podman does not support those controls.
+
+Ordinary launches refuse direct or writable binds of the prepared store. An allowed read-only
+parent bind masks only the store subdirectory in the guest, not its siblings. Bubblewrap applies
+the mask to its implicit root bind too. When a mask is needed, launch may create an empty private
+store mountpoint; inspection does not create it. This does not revoke mounts already granted to
+older running sandboxes or upgrade Bubblewrap's same-user threat model.
 
 Grants are scoped to the canonical worktree root, its per-worktree Git directory, and the operator
 profile. All launches, including those without a manifest, refuse writable binds that overlap

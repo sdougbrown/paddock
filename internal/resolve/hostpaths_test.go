@@ -78,12 +78,19 @@ func TestPreparedStorageMounts(t *testing.T) {
 	if err := os.Symlink(root, alias); err != nil {
 		t.Fatal(err)
 	}
-	for _, h := range []string{root, CacheRoot(home), alias, filepath.Join(alias, "tools")} {
-		if err := CheckPreparedMounts(home, []plan.Mount{{Host: h, ReadOnly: true}}); err == nil {
+	for _, h := range []string{root, alias, filepath.Join(alias, "tools")} {
+		if _, err := PreparedMaskTargets(home, []plan.Mount{{Host: h, Guest: "/alias", ReadOnly: true}}); err == nil {
 			t.Fatalf("exposed prepared storage via %q", h)
 		}
 	}
-	if err := CheckPreparedMounts(home, []plan.Mount{{Host: t.TempDir()}}); err != nil {
+	targets, err := PreparedMaskTargets(home, []plan.Mount{{Host: home, Guest: "/alias", ReadOnly: true}})
+	if err != nil || len(targets) != 1 || targets[0] != "/alias/.cache/paddock/prepared" {
+		t.Fatalf("mask targets = %v: %v", targets, err)
+	}
+	if _, err = PreparedMaskTargets(home, nil, alias); err == nil {
+		t.Fatal("implicit writable alias accepted")
+	}
+	if _, err = PreparedMaskTargets(home, []plan.Mount{{Host: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 }

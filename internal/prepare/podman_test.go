@@ -86,6 +86,7 @@ func TestProjectProvisionPodman(t *testing.T) {
 ! touch /paddock/prep/input/mutated && ! touch /paddock/prep/source/mutated &&
 ! touch "$(dirname "$(command -v fixture)")/mutated" &&
 test "$(ls /sys/class/net)" = lo && test -z "$(cat)" &&
+awk '$5=="/run/secrets" {unsafe=1} END {exit unsafe}' /proc/self/mountinfo &&
 fixture > "$PADDOCK_OUTPUT/result" &&
 printf '#!%%s\n' "$(command -v fixture)" > "$PADDOCK_OUTPUT/stable" && chmod 700 "$PADDOCK_OUTPUT/stable"`, ws, companion)
 			cfg := fmt.Sprintf("[setup]\ninputs=[]\ncommand=['/bin/sh','-ec', '''%s''']\n", setup)

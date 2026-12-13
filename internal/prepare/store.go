@@ -57,22 +57,17 @@ func (s Store) generation(id string, g generationRecord) Generation {
 }
 
 func (s Store) open() (*os.Root, error) {
-	if !filepath.IsAbs(s.Home) {
-		return nil, errors.New("prepared store requires an absolute home")
-	}
-	cache := resolve.CacheRoot(s.Home)
-	if err := os.MkdirAll(cache, 0700); err != nil {
+	reserved, err := resolve.ReservePreparedRoot(s.Home)
+	if err != nil {
 		return nil, err
 	}
+	cache := resolve.CacheRoot(s.Home)
 	parent, err := os.OpenRoot(cache)
 	if err != nil {
 		return nil, err
 	}
 	defer parent.Close()
-	if err = privateDir(parent, "prepared"); err != nil {
-		return nil, err
-	}
-	root, err := parent.OpenRoot("prepared")
+	root, err := os.OpenRoot(reserved)
 	if err != nil {
 		return nil, err
 	}

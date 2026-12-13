@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sdougbrown/paddock/internal/runstage"
@@ -57,7 +58,8 @@ func RunWatchdog(args []string) int {
 	if len(args) < 4 {
 		return 2
 	}
-	e := &Engine{Bin: args[0], Sudo: args[1] == "sudo"}
+	marker, local := strings.CutSuffix(args[1], "-local")
+	e := &Engine{Bin: args[0], Sudo: marker == "sudo", local: local}
 	name, root, dirs := args[2], args[3], args[4:]
 	// Only a pipe from startWatchdog may trigger cleanup: anything else on
 	// fd 3, such as /dev/null, would read as EOF at once.
@@ -121,6 +123,9 @@ func (e *Engine) startWatchdogWithCleanup(name string, d runstage.RunDirs, clean
 	marker := "-"
 	if e.Sudo {
 		marker = "sudo"
+	}
+	if e.local {
+		marker += "-local"
 	}
 	tail := []string{e.bin(), marker, name, d.Root}
 	if clean {

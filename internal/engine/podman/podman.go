@@ -37,6 +37,7 @@ type Engine struct {
 	Stderr    io.Writer
 	Debug     bool
 	Getenv    func(string) string
+	local     bool
 
 	// Test hooks: a non-empty testImage skips image builds and the
 	// paddock-init mount and runs testEntrypoint with testArgs instead.
@@ -101,10 +102,14 @@ func (e *Engine) bin() string {
 // invocation is the base command that runs podman: the binary alone, or
 // `sudo` followed by it when Sudo is set.
 func (e *Engine) invocation() []string {
+	a := []string{e.bin()}
 	if e.Sudo {
-		return []string{"sudo", e.bin()}
+		a = []string{"sudo", e.bin()}
 	}
-	return []string{e.bin()}
+	if e.local {
+		a = append(a, "--remote=false")
+	}
+	return a
 }
 
 func (e *Engine) debugf(format string, a ...any) {

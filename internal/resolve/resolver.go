@@ -98,8 +98,9 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	}
 
 	p := &plan.Plan{Profile: o.Profile, Spec: ref, Engine: engine, Phase: phase, Workspace: ws, Workdir: r.workdir(ws)}
+	proj := projectMerge{setup: merged.Setup}
 	if project != nil {
-		if err := r.mergeProject(p, prof, merged, project); err != nil {
+		if proj, err = r.mergeProject(p, prof, merged, project); err != nil {
 			return nil, err
 		}
 	}
@@ -111,10 +112,10 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	for _, l := range merged.Layers {
 		p.Image.Layers = append(p.Image.Layers, plan.ImageLayer{Spec: l.Spec, Dockerfile: l.Dockerfile, Context: l.Context})
 	}
-	if p.Mounts, err = r.mounts(prof, merged, p); err != nil {
+	if p.Mounts, err = r.mounts(prof, merged, p, proj.readonly); err != nil {
 		return nil, err
 	}
-	if p.Env, err = r.env(prof, merged, phase); err != nil {
+	if p.Env, err = r.env(prof, merged, phase, proj.env); err != nil {
 		return nil, err
 	}
 	if p.Network, err = network(prof, merged, phase); err != nil {
@@ -124,8 +125,8 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	if p.Claude, err = r.claude(prof, merged, phase, p.Mounts); err != nil {
 		return nil, err
 	}
-	if len(merged.Setup.Command) > 0 {
-		if p.Setup, err = setupPlan(ref, merged.Setup); err != nil {
+	if len(proj.setup.Command) > 0 {
+		if p.Setup, err = setupPlan(ref, proj.setup); err != nil {
 			return nil, err
 		}
 	}
@@ -390,9 +391,13 @@ func checkProtectedOverlap(label, root string, protected []operatorPath) error {
 	return nil
 }
 
-func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan) ([]plan.Mount, error) {
+func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan, extraReadonly []string) ([]plan.Mount, error) {
 	ws := p.Workspace
-	mounts, err := workspaceMounts(ws, "", prof.Workspace)
+	primary := prof.Workspace
+	if len(extraReadonly) > 0 {
+		primary.Readonly = append(append([]string(nil), primary.Readonly...), extraReadonly...)
+	}
+	mounts, err := workspaceMounts(ws, "", primary)
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +540,7 @@ func hasMount(ms []plan.Mount, p string) bool {
 
 // env lists the plan's environment. The setup phase runs dependency installs,
 // so it receives literals only: file and env sources are credentials.
-func (r *Resolver) env(prof *config.Profile, m *Merged, phase string) ([]plan.EnvVar, error) {
+func (r *Resolver) env(prof *config.Profile, m *Merged, phase string, projectEnv map[string]string) ([]plan.EnvVar, error) {
 	var out []plan.EnvVar
 	for _, name := range sortedKeys(prof.Env) {
 		kind, ref, err := ParseSource(prof.Env[name])
@@ -563,6 +568,9 @@ func (r *Resolver) env(prof *config.Profile, m *Merged, phase string) ([]plan.En
 			return nil, fmt.Errorf("env.%s: set by both the profile and the spec chain", name)
 		}
 		out = append(out, plan.EnvVar{Name: name, Source: plan.SourceLiteral, Value: m.Env[name]})
+	}
+	for _, name := range sortedKeys(projectEnv) {
+		out = append(out, plan.EnvVar{Name: name, Source: plan.SourceLiteral, Value: projectEnv[name]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	if out == nil {

@@ -16,16 +16,9 @@ import (
 )
 
 // Hash binds approval to the exact snapshot used for resolution.
-func Hash(workspace string, p *config.Project) (string, error) {
-	if p.Manifest == nil {
-		loaded, err := config.LoadProject(workspace)
-		if err != nil {
-			return "", err
-		}
-		if loaded == nil {
-			return "", os.ErrNotExist
-		}
-		p = loaded
+func Hash(p *config.Project) (string, error) {
+	if p == nil || p.Manifest == nil {
+		return "", errors.New("project manifest bytes are required for hashing")
 	}
 	h := sha256.New()
 	for _, part := range [][]byte{p.Manifest, p.MiseTOML, p.MiseLock} {

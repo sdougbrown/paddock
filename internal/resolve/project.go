@@ -12,22 +12,32 @@ import (
 	"github.com/sdougbrown/paddock/internal/trust"
 )
 
-func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c *config.Project) error {
-	prof.Workspace.Readonly = append(prof.Workspace.Readonly, c.Workspace.Readonly...)
+type projectMerge struct {
+	readonly []string
+	env      map[string]string
+	setup    Setup
+}
+
+func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c *config.Project) (projectMerge, error) {
+	out := projectMerge{
+		readonly: append([]string(nil), c.Workspace.Readonly...),
+		env:      map[string]string{},
+		setup:    m.Setup,
+	}
 	for _, name := range sortedKeys(c.Env) {
 		_, profile := prof.Env[name]
 		_, spec := m.Env[name]
 		if profile || spec {
-			return fmt.Errorf("paddock.toml: env.%s already defined by profile or spec", name)
+			return out, fmt.Errorf("paddock.toml: env.%s already defined by profile or spec", name)
 		}
-		m.Env[name] = c.Env[name]
+		out.env[name] = c.Env[name]
 	}
-	if err := mergeSetup(&m.Setup, c.Setup, "paddock.toml"); err != nil {
-		return err
+	if err := mergeSetup(&out.setup, c.Setup, "paddock.toml"); err != nil {
+		return out, err
 	}
-	digest, err := trust.Hash(p.Workspace, c)
+	digest, err := trust.Hash(c)
 	if err != nil {
-		return err
+		return out, err
 	}
 	pr := &plan.ProjectPlan{Manifest: filepath.Join(p.Workspace, "paddock.toml"), Digest: digest, Policy: prof.ProjectTrust, Summary: trust.Summary(c)}
 	p.Project = pr
@@ -37,11 +47,11 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 	case "prompt":
 		pr.Trusted, err = (trust.Store{StateRoot: StateRoot(r.Home)}).Approved(p.Workspace, digest)
 		if err != nil {
-			return err
+			return out, err
 		}
 	}
 	if c.Mise == "" && len(c.Tools) == 0 {
-		return nil
+		return out, nil
 	}
 	data := c.MiseTOML
 	if c.Mise == "" {
@@ -74,5 +84,5 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 	// An already installed toolchain doesn't need setup egress.
 	t.Network, t.NetworkError = network(prof, m, plan.PhaseSetup)
 	p.Tools = t
-	return nil
+	return out, nil
 }

@@ -45,7 +45,7 @@ func newTrustCmd() *clicontract.Command {
 			if c == nil {
 				return nil, fmt.Errorf("no paddock.toml in %s", ws)
 			}
-			digest, err := trust.Hash(ws, c)
+			digest, err := trust.Hash(c)
 			if err != nil {
 				return nil, err
 			}

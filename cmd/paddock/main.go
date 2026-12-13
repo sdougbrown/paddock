@@ -44,6 +44,7 @@ func planFlagDecls(cmd *clicontract.Command) {
 		{Name: "profile", Kind: clicontract.String, Usage: "profile name (required)"},
 		{Name: "spec", Kind: clicontract.String, Usage: "spec ref (default: from git origin, else profile default_spec)"},
 		{Name: "workspace", Kind: clicontract.String, Usage: "workspace directory (default: current directory)"},
+		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, bwrap)"},
 	}...)
 }
 
@@ -173,6 +174,7 @@ func newPlanCmd() *clicontract.Command {
 				Workspace: inv.Flags["workspace"],
 				Phase:     inv.Flags["phase"],
 				Adapter:   inv.Flags["adapter"],
+				Engine:    inv.Flags["engine"],
 				Argv:      inv.Args,
 			}
 			p, err := resolvePlan(o)
@@ -212,6 +214,7 @@ func newRunCmd() *clicontract.Command {
 				Workspace: inv.Flags["workspace"],
 				Phase:     "run",
 				Adapter:   inv.Flags["adapter"],
+				Engine:    inv.Flags["engine"],
 				Argv:      inv.Args,
 			}
 			p, err := resolvePlan(o)
@@ -255,6 +258,7 @@ func newSetupCmd() *clicontract.Command {
 				Spec:      inv.Flags["spec"],
 				Workspace: inv.Flags["workspace"],
 				Phase:     plan.PhaseSetup,
+				Engine:    inv.Flags["engine"],
 				Argv:      inv.Args,
 			}
 			p, err := resolvePlan(o)

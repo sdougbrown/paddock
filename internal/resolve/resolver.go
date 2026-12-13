@@ -7,6 +7,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,6 +24,7 @@ type Options struct {
 	Spec      string // explicit spec ref; empty selects automatically
 	Workspace string // empty means the current directory
 	Phase     string // empty means plan.PhaseRun
+	Engine    string // explicit --engine override; empty defers to the profile and PADDOCK_ENGINE
 	Argv      []string
 }
 
@@ -32,11 +35,13 @@ type Resolver struct {
 	Home   string
 	Cwd    func() (string, error)
 	Origin func(dir string) (string, error)
+	Getenv func(string) string
+	GOOS   string
 }
 
 // New returns a Resolver reading operator specs from root.
 func New(root config.Root, home string) *Resolver {
-	return &Resolver{Root: root, Source: RootSource{Root: root}, Home: home, Cwd: os.Getwd, Origin: GitOrigin}
+	return &Resolver{Root: root, Source: RootSource{Root: root}, Home: home, Cwd: os.Getwd, Origin: GitOrigin, Getenv: os.Getenv, GOOS: runtime.GOOS}
 }
 
 // Resolve produces the Plan for one command.
@@ -80,7 +85,16 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 		return nil, err
 	}
 
-	p := &plan.Plan{Profile: o.Profile, Spec: ref, Engine: prof.Engine, Phase: phase, Workspace: ws, Workdir: r.workdir(ws)}
+	engine, err := r.engine(o.Engine, prof)
+	if err != nil {
+		return nil, err
+	}
+	prof.Engine = engine
+	if err := config.CheckEngineCapabilities(engine, prof.Network.Policy, prof.Limits); err != nil {
+		return nil, err
+	}
+
+	p := &plan.Plan{Profile: o.Profile, Spec: ref, Engine: engine, Phase: phase, Workspace: ws, Workdir: r.workdir(ws)}
 	p.SpecChain = []string{}
 	for _, ls := range chain {
 		p.SpecChain = append(p.SpecChain, ls.Ref)
@@ -156,6 +170,41 @@ func (r *Resolver) botfiles(b *config.ProfileBotfiles, adapter string) (*plan.Bo
 		}
 	}
 	return &plan.BotfilesPlan{Source: source, Adapter: adapter}, nil
+}
+
+// engine resolves the effective engine: --engine, else the profile's
+// concrete engine, else PADDOCK_ENGINE, else the OS default. The resolved
+// engine re-runs the capability check a deferred profile skipped.
+func (r *Resolver) engine(flag string, prof *config.Profile) (string, error) {
+	goos := r.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	getenv := r.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	switch {
+	case flag != "":
+		if !slices.Contains(config.Engines(), flag) {
+			return "", fmt.Errorf("--engine: %q is not a sandbox engine (want one of %q)", flag, config.Engines())
+		}
+		return flag, nil
+	case prof.Engine != "" && prof.Engine != config.EngineAuto:
+		return prof.Engine, nil
+	case getenv("PADDOCK_ENGINE") != "":
+		env := getenv("PADDOCK_ENGINE")
+		if !slices.Contains(config.Engines(), env) {
+			return "", fmt.Errorf("PADDOCK_ENGINE: %q is not a sandbox engine (want one of %q)", env, config.Engines())
+		}
+		return env, nil
+	case goos == "darwin":
+		return config.EngineAppleContainer, nil
+	case goos == "linux":
+		return config.EnginePodman, nil
+	default:
+		return "", fmt.Errorf("no sandbox engine for %s: set --engine, PADDOCK_ENGINE, or the profile's engine", goos)
+	}
 }
 
 // workdir returns the process's symlink-resolved current directory when it is

@@ -1,0 +1,11 @@
+default_spec = "afresh"
+
+[workspace]
+mode = "ro"
+
+[network]
+policy = "none"
+
+[limits]
+cpus = 2
+memory = "4G"

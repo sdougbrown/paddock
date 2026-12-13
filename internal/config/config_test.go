@@ -120,6 +120,13 @@ memory = "6G"
 		{"unknown nested key", ok + "[network.extra]\nx = 1\n", "network.extra", nil},
 		{"hooks table", ok + "[hooks]\npre = \"x\"\n", "host hooks are not supported", nil},
 		{"empty hooks table", ok + "[hooks]\n", "host hooks are not supported", nil},
+		{"auto engine", strings.Replace(ok, "apple-container", "auto", 1), "", func(t *testing.T, p *Profile) {
+			if p.Engine != "auto" {
+				t.Errorf("engine = %q; want auto", p.Engine)
+			}
+		}},
+		{"auto engine with bwrap limits", strings.Replace(strings.Replace(ok, "apple-container", "auto", 1), "cpus = 4\n", "", 1), "", nil},
+		{"empty engine", strings.Replace(ok, "engine = \"apple-container\"\n", "", 1), "", nil},
 		{"podman engine", strings.Replace(ok, "apple-container", "podman", 1), "", func(t *testing.T, p *Profile) {
 			if p.Engine != "podman" {
 				t.Errorf("engine = %q; want podman", p.Engine)
@@ -132,7 +139,7 @@ memory = "6G"
 		}},
 		{"bwrap with limits", strings.Replace(strings.Replace(ok, "apple-container", "bwrap", 1), "policy = \"allowlist\"", "policy = \"none\"", 1), "cannot enforce cpu or memory limits", nil},
 		{"bwrap with allowlist", strings.Replace(strings.Replace(ok, "apple-container", "bwrap", 1), "policy = \"allowlist\"", "policy = \"allowlist\"", 1), "cannot enforce an egress allowlist", nil},
-		{"bad engine", strings.Replace(ok, "apple-container", "docker", 1), "engine", nil},
+		{"bad engine", strings.Replace(ok, "apple-container", "docker", 1), "want one of", nil},
 		{"bad mode", strings.Replace(ok, `"rw"`, `"wx"`, 1), "workspace.mode", nil},
 		{"bad policy", strings.Replace(ok, "allowlist", "open", 1), "network.policy", nil},
 		{"bad run set name", strings.Replace(ok, `run = ["anthropic"]`, `run = ["-bad"]`, 1), "network.run", nil},
@@ -237,6 +244,19 @@ func TestLoadProfileRejectsSpecStyleName(t *testing.T) {
 	r := writeRoot(t, map[string]string{"profiles/a/b.toml": "engine = \"apple-container\"\n"})
 	if _, err := r.LoadProfile("a/b"); err == nil || !strings.Contains(err.Error(), "invalid profile name") {
 		t.Fatalf("want invalid profile name error, got %v", err)
+	}
+}
+
+func TestValidEngine(t *testing.T) {
+	for _, name := range []string{"apple-container", "podman", "bwrap", "auto"} {
+		if !ValidEngine(name) {
+			t.Errorf("ValidEngine(%q) = false; want true", name)
+		}
+	}
+	for _, name := range []string{"", "docker", "Auto", "apple"} {
+		if ValidEngine(name) {
+			t.Errorf("ValidEngine(%q) = true; want false", name)
+		}
 	}
 }
 

@@ -39,8 +39,8 @@ func (r leaseRecord) valid() bool {
 	return false
 }
 
-// Lease protects exact generations and staging. The launcher owns the start
-// gate and supplies settlement and positive backend absence for this runtime;
+// Lease protects exact generations and staging. The claimed watchdog
+// supplies settlement and positive backend absence for this runtime;
 // a client PID, timeout or failed inspection is not absence.
 type Lease struct {
 	store Store
@@ -112,13 +112,21 @@ type runtimeOwner struct {
 	owner string
 }
 
-func (o runtimeOwner) Activate() error { return o.lease.activate(o.owner) }
+func (o runtimeOwner) Activate() error {
+	return o.lease.update(func(r *leaseRecord) error {
+		if r.Phase != pending || o.owner == "" || r.Settled || r.Watchdog != o.owner {
+			return errors.New("prepared lease cannot be activated")
+		}
+		r.Phase = active
+		return nil
+	})
+}
 
 // Complete commits both proofs together. The builder still owns build
 // publication or failure, so the watchdog never waits on the key lock.
 func (o runtimeOwner) Complete() error {
 	return o.lease.update(func(r *leaseRecord) error {
-		if r.Watchdog != o.owner || r.Settled {
+		if o.owner == "" || r.Watchdog != o.owner || r.Settled {
 			return errors.New("prepared runtime already completed or not owned")
 		}
 		r.Settled, r.Absent = true, true
@@ -129,52 +137,12 @@ func (o runtimeOwner) Complete() error {
 	})
 }
 
-// Arm records the watchdog identity for explicit store-level lifecycle callers.
-func (l *Lease) Arm(owner string) error {
-	return l.arm(owner, "")
-}
-
 func (l *Lease) arm(owner, name string) error {
 	return l.update(func(r *leaseRecord) error {
-		if owner == "" || r.Phase != pending || r.Watchdog != "" || (name != "" && r.Engine != name) {
+		if owner == "" || r.Phase != pending || r.Watchdog != "" || r.Engine != name {
 			return errors.New("prepared lease cannot be armed")
 		}
 		r.Watchdog = owner
-		return nil
-	})
-}
-
-// Activate records an acknowledgement that the start client started.
-func (l *Lease) Activate() error {
-	return l.activate("")
-}
-
-func (l *Lease) activate(owner string) error {
-	return l.update(func(r *leaseRecord) error {
-		if r.Phase != pending || r.Watchdog == "" || r.Settled || (owner != "" && r.Watchdog != owner) {
-			return errors.New("prepared lease cannot be activated")
-		}
-		r.Phase = active
-		return nil
-	})
-}
-
-func (l *Lease) Settle() error {
-	return l.update(func(r *leaseRecord) error {
-		if r.Watchdog == "" {
-			return errors.New("prepared lease not armed")
-		}
-		r.Settled = true
-		return nil
-	})
-}
-
-func (l *Lease) ConfirmAbsent() error {
-	return l.update(func(r *leaseRecord) error {
-		if !r.Settled {
-			return errors.New("prepared lease requires start client settlement before absence")
-		}
-		r.Absent = true
 		return nil
 	})
 }

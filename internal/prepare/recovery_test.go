@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestOutputFlushBeforeRefresh(t *testing.T) {
@@ -61,6 +62,27 @@ func TestOutputFlushBeforeRefresh(t *testing.T) {
 	}
 }
 
+func TestCollectionDuringPublication(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	g, pin, err := s.Ensure(t.Context(), toolKey("live"), false, "podman", func(g Generation, l *Lease) ([]string, error) {
+		if _, err := produce("ready")(g, l); err != nil {
+			return nil, err
+		}
+		// The guest has exited, but the publisher still owns the build lock.
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := s.Collect(ctx)
+		return nil, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pin.Close()
+	if b, err := os.ReadFile(filepath.Join(g.Host, "result")); err != nil || string(b) != "ready" {
+		t.Fatalf("live output lost: %q %v", b, err)
+	}
+}
+
 func TestRecoverFailedBuildAfterLateProofs(t *testing.T) {
 	s := Store{Home: t.TempDir()}
 	ctx := t.Context()
@@ -69,7 +91,9 @@ func TestRecoverFailedBuildAfterLateProofs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer use.Close()
+	if err := use.Close(); err != nil {
+		t.Fatal(err)
+	}
 	var orphan *Lease
 	var interrupted Generation
 	_, _, err = s.Ensure(ctx, key, true, "podman", func(g Generation, l *Lease) ([]string, error) {
@@ -77,10 +101,10 @@ func TestRecoverFailedBuildAfterLateProofs(t *testing.T) {
 		if _, err := l.Stage(); err != nil {
 			return nil, err
 		}
-		if err := l.Arm("start-gate"); err != nil {
+		if err := l.arm("start-gate", "podman"); err != nil {
 			return nil, err
 		}
-		if err := l.Activate(); err != nil {
+		if err := (runtimeOwner{l, "start-gate"}).Activate(); err != nil {
 			return nil, err
 		}
 		return nil, errors.New("interrupted")
@@ -88,26 +112,22 @@ func TestRecoverFailedBuildAfterLateProofs(t *testing.T) {
 	if err == nil {
 		t.Fatal("uncertain refresh succeeded")
 	}
-	if err = orphan.RecoverBuild(ctx); err == nil {
-		t.Fatal("recovered without proof")
-	}
-	if err = orphan.Settle(); err != nil {
+	if _, err := s.Collect(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err = orphan.RecoverBuild(ctx); err == nil {
-		t.Fatal("recovered with client proof only")
+	_, hold, err := s.Acquire("podman", key)
+	if err != nil {
+		t.Fatalf("collection lost the fallback during unresolved refresh: %v", err)
+	}
+	defer hold.Close()
+	if err = orphan.Settle(); err != nil {
+		t.Fatal(err)
 	}
 	if err = orphan.ConfirmAbsent(); err != nil {
 		t.Fatal(err)
 	}
-	if err = orphan.RecoverBuild(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if _, err = s.Collect(ctx); err != nil {
 		t.Fatal(err)
-	}
-	if err = orphan.RecoverBuild(ctx); err != nil {
-		t.Fatal("recovery not idempotent", err)
 	}
 	if _, err = os.Stat(interrupted.Host); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("recovered allocation not collected: %v", err)

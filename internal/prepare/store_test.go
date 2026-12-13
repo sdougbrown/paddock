@@ -13,25 +13,39 @@ import (
 	"testing"
 )
 
+// Simulate partial evidence from interrupted runtimes. A real watchdog
+// commits both proofs together through its owner-bound Complete method.
+func (l *Lease) Settle() error {
+	return l.update(func(r *leaseRecord) error {
+		r.Settled = true
+		return nil
+	})
+}
+
+func (l *Lease) ConfirmAbsent() error {
+	return l.update(func(r *leaseRecord) error {
+		r.Absent = true
+		return nil
+	})
+}
+
 func toolKey(image string) Key {
 	return ToolKey(Identity{Engine: "podman", OS: "linux", Arch: "amd64", ABI: "test", Image: image, Installer: "mise"}, "none", "manifest", "lock", "artifacts")
 }
 
 func produce(text string) func(Generation, *Lease) ([]string, error) {
 	return func(g Generation, l *Lease) ([]string, error) {
-		if err := l.Arm("watchdog-ack"); err != nil {
+		if err := l.arm("watchdog-ack", "podman"); err != nil {
 			return nil, err
 		}
-		if err := l.Activate(); err != nil {
+		owner := runtimeOwner{l, "watchdog-ack"}
+		if err := owner.Activate(); err != nil {
 			return nil, err
 		}
 		if err := os.WriteFile(filepath.Join(g.Host, "result"), []byte(text), 0600); err != nil {
 			return nil, err
 		}
-		if err := l.Settle(); err != nil {
-			return nil, err
-		}
-		return nil, l.ConfirmAbsent()
+		return nil, owner.Complete()
 	}
 }
 
@@ -229,18 +243,18 @@ func TestUnknownLeasePreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Arm("ack"); err != nil {
+	if err := p.arm("ack", "podman"); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Activate(); err != nil {
+	if err := (runtimeOwner{p, "ack"}).Activate(); err != nil {
 		t.Fatal(err)
 	}
 	staging, err := p.Stage()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = p.ConfirmAbsent(); err == nil {
-		t.Fatal("absence before start client settles accepted")
+	if err = (runtimeOwner{p, "other"}).Complete(); err == nil {
+		t.Fatal("another watchdog completed the lease")
 	}
 	if err = p.Close(); err == nil {
 		t.Fatal("unknown lease closed")
@@ -308,7 +322,7 @@ func TestInterruptedBuildPreserved(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			if err = l.Arm("ack"); err != nil {
+			if err = l.arm("ack", "podman"); err != nil {
 				return nil, err
 			}
 			fmt.Println(g.Host)
@@ -385,13 +399,17 @@ func TestInterruptedBuildPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = orphan.ConfirmAbsent(); err == nil {
-		t.Fatal("absence accepted before client settlement after restart")
+	if err = orphan.Settle(); err != nil {
+		t.Fatal(err)
 	}
-	for _, step := range []func() error{orphan.Settle, orphan.ConfirmAbsent, func() error { return orphan.RecoverBuild(t.Context()) }} {
-		if err = step(); err != nil {
-			t.Fatal(err)
-		}
+	if _, err = reopened.Collect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(output); err != nil {
+		t.Fatalf("collection before runtime absence: %v", err)
+	}
+	if err = orphan.ConfirmAbsent(); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = reopened.Collect(t.Context()); err != nil {
 		t.Fatal(err)

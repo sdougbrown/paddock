@@ -98,8 +98,12 @@ func privateDir(root *os.Root, name string) error {
 	return nil
 }
 
+func openLock(root *os.Root, name string) (*os.File, error) {
+	return privateFile(root, filepath.Join("locks", name), os.O_RDWR|os.O_CREATE)
+}
+
 func lock(ctx context.Context, root *os.Root, name string) (*os.File, error) {
-	f, err := privateFile(root, filepath.Join("locks", name), os.O_RDWR|os.O_CREATE)
+	f, err := openLock(root, name)
 	if err != nil {
 		return nil, err
 	}
@@ -414,6 +418,9 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 	}
 	defer f.Close()
 	report := Collection{}
+	if err := s.retireInterrupted(ctx, root); err != nil {
+		return report, err
+	}
 	// Remove closed staging before dropping records that identify it.
 	var ids []string
 	if err = s.transact(ctx, root, func(c *catalog) error {
@@ -456,6 +463,9 @@ func (s Store) Collect(ctx context.Context) (Collection, error) {
 				}
 			}
 			for _, g := range c.Generations {
+				if g.Status == "building" {
+					pins[c.Current[g.Key]] = true
+				}
 				if g.Tool != "" {
 					pins[g.Tool] = true
 				}

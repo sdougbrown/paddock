@@ -46,35 +46,48 @@ func (s Store) OpenLease(runtime string) (*Lease, error) {
 	return &Lease{s, id}, nil
 }
 
-// RecoverBuild can retire an interrupted allocation after teardown evidence
-// arrives. It never publishes, and must not be called from its build callback.
-func (l *Lease) RecoverBuild(ctx context.Context) error {
-	s := l.store
-	root, err := s.open()
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	var key string
-	if err = inspect(ctx, root, func(c *catalog) error {
-		r, ok := c.Leases[l.id]
-		if !ok || r.Phase == closed {
-			return nil
+// The watchdog may finish after the builder dies. Never wait for a live
+// publisher or take a key lock while holding the metadata lock.
+func (s Store) retireInterrupted(ctx context.Context, root *os.Root) error {
+	candidates := map[string]string{}
+	if err := inspect(ctx, root, func(c *catalog) error {
+		for id, g := range c.Generations {
+			if g.Status == "building" && c.Leases[id].Absent {
+				candidates[id] = g.Key
+			}
 		}
-		if !r.Build || len(r.Generations) != 1 || r.Generations[0] != l.id {
-			return errors.New("not a prepared build lease")
-		}
-		key = c.Generations[l.id].Key
 		return nil
-	}); err != nil || key == "" {
+	}); err != nil {
 		return err
 	}
-	f, err := lock(ctx, root, key)
-	if err != nil {
-		return err
+	for id, key := range candidates {
+		f, err := openLock(root, key)
+		if err != nil {
+			return err
+		}
+		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			f.Close()
+			continue
+		}
+		if err == nil {
+			err = s.transact(ctx, root, func(c *catalog) error {
+				g, r := c.Generations[id], c.Leases[id]
+				if g.Key != key || g.Status != "building" || !r.Build || r.Phase == closed ||
+					len(r.Generations) != 1 || r.Generations[0] != id || !r.Settled || !r.Absent {
+					return errCatalogUnchanged
+				}
+				g.Status, r.Phase = "failed", closed
+				c.Generations[id], c.Leases[id] = g, r
+				return nil
+			})
+		}
+		f.Close()
+		if err != nil {
+			return err
+		}
 	}
-	defer f.Close()
-	return s.failBuild(ctx, root, l.id)
+	return nil
 }
 
 func (s Store) failBuild(ctx context.Context, root *os.Root, id string) error {

@@ -35,6 +35,8 @@ type ContainerOps struct {
 	ConfirmAbsent func(name string) error
 	// RunLabel prefixes start errors, e.g. "podman run".
 	RunLabel string
+	// ClientEnv overrides host runtime settings, never the guest environment.
+	ClientEnv []string
 	// Test hooks: a non-empty TestImage skips image builds and the
 	// paddock-init mount, and runs TestEntrypoint with TestArgs instead.
 	TestImage, TestEntrypoint string
@@ -240,6 +242,9 @@ func ContainerRun(ctx context.Context, p *plan.Plan, verify bool, ops ContainerO
 	ops.Debugf("%s", strings.Join(argv, " "))
 
 	cmd := exec.Command(argv[0], argv[1:]...)
+	if len(ops.ClientEnv) != 0 {
+		cmd.Env = append(cmd.Environ(), ops.ClientEnv...)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = ops.Stdin, ops.Stdout, ops.Stderr
 
 	if ops.TestStartDelay > 0 {

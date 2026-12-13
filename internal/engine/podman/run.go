@@ -63,6 +63,7 @@ func (e *Engine) containerOps(hooksDir string) runstage.ContainerOps {
 	return runstage.ContainerOps{
 		EngineName:       config.EnginePodman,
 		RunLabel:         "podman run",
+		ClientEnv:        e.clientEnv(),
 		TestImage:        e.testImage,
 		TestEntrypoint:   e.testEntrypoint,
 		TestArgs:         e.testArgs,

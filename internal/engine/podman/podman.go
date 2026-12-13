@@ -102,9 +102,25 @@ func (e *Engine) invocation() []string {
 	if e.Sudo {
 		return []string{"sudo", e.bin()}
 	}
-	// Both files can add volumes outside the plan. Use the same configuration
-	// for image selection, launch and teardown.
-	return []string{"/usr/bin/env", "CONTAINERS_CONF=/dev/null", "CONTAINERS_CONF_OVERRIDE=/dev/null", e.bin(), "--remote=false"}
+	return []string{e.bin(), "--remote=false"}
+}
+
+func (e *Engine) clientEnv() []string {
+	if e.Sudo {
+		return nil
+	}
+	// Both files can add volumes outside the plan. Keep executable lookup
+	// in os/exec so relative PATH matches are refused.
+	return []string{"CONTAINERS_CONF=/dev/null", "CONTAINERS_CONF_OVERRIDE=/dev/null"}
+}
+
+func (e *Engine) command(ctx context.Context, args ...string) *exec.Cmd {
+	inv := e.invocation()
+	cmd := exec.CommandContext(ctx, inv[0], append(inv[1:], args...)...)
+	if env := e.clientEnv(); len(env) != 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
+	return cmd
 }
 
 func (e *Engine) debugf(format string, a ...any) {
@@ -129,8 +145,7 @@ func (e *Engine) cliOutput(ctx context.Context, args ...string) ([]byte, error) 
 func (e *Engine) cliRun(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
 	c, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	inv := e.invocation()
-	cmd := exec.CommandContext(c, inv[0], append(inv[1:], args...)...)
+	cmd := e.command(c, args...)
 	cmd.WaitDelay = time.Second
 	return cmd.Output()
 }

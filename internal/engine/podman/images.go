@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -99,8 +98,7 @@ func (e *Engine) build(ctx context.Context, tag, dockerfile, contextDir, parent 
 	args = append(args, contextDir)
 	c, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
-	inv := e.invocation()
-	cmd := exec.CommandContext(c, inv[0], append(inv[1:], args...)...)
+	cmd := e.command(c, args...)
 	cmd.Stdout = e.Stderr
 	cmd.Stderr = e.Stderr
 	if err := cmd.Run(); err != nil {

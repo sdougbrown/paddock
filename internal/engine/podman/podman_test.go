@@ -2,6 +2,7 @@ package podman
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,6 +82,16 @@ func fakePodman(t *testing.T, tags ...string) (bin string, calls func() [][]stri
 			}
 		}
 		return out
+	}
+}
+
+func TestRejectRelativePodmanLookup(t *testing.T) {
+	bin, calls := fakePodman(t)
+	t.Chdir(filepath.Dir(bin))
+	t.Setenv("PATH", "."+string(os.PathListSeparator)+os.Getenv("PATH"))
+	e := &Engine{Bin: filepath.Base(bin)}
+	if _, err := e.cliOutput(t.Context(), "version"); !errors.Is(err, exec.ErrDot) || len(calls()) != 0 {
+		t.Fatalf("relative client lookup: err=%v calls=%v", err, calls())
 	}
 }
 

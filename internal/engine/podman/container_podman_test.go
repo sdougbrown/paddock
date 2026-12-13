@@ -130,6 +130,48 @@ func TestPodmanRealInit(t *testing.T) {
 		}
 	})
 
+	t.Run("Botfiles overlay", func(t *testing.T) {
+		source, err := filepath.Abs("../../../examples/botfiles")
+		if err != nil {
+			t.Fatal(err)
+		}
+		home, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := filepath.Join(home, "ws")
+		if err := os.Mkdir(ws, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		e := &Engine{
+			Home:    home,
+			Stdout:  &out,
+			Stderr:  &out,
+			Sudo:    os.Getenv("PADDOCK_PODMAN_SUDO") == "1",
+			Getenv:  func(k string) string { return map[string]string{"PADDOCK_INIT": initBin}[k] },
+			selfExe: os.Args[0],
+		}
+		p := &plan.Plan{
+			Engine:    "podman",
+			Workspace: ws,
+			Workdir:   ws,
+			Mounts:    []plan.Mount{{Host: ws, Guest: ws}},
+			Network:   plan.Network{Policy: "none"},
+			Botfiles:  &plan.BotfilesPlan{Source: source, Adapter: "poo"},
+			Argv: []string{"sh", "-ec", `
+				grep -Fx 'name: check-change' "$HOME/.agents/skills/check-change/SKILL.md"
+				grep -Fx 'user_prompt = true' "$HOME/.config/poo/settings.toml"
+				test ! -e "$HOME/.claude"
+				test ! -e "$HOME/.config/opencode"
+			`},
+		}
+		code, err := e.Run(context.Background(), p, engine.Options{})
+		if err != nil || code != 0 {
+			t.Fatalf("Run = %d, %v\n%s", code, err, out.String())
+		}
+	})
+
 	// The proxy cannot resolve the only allowlisted name, so the lifeline
 	// fails, the commit fails, and paddock-init must exit 125 without
 	// starting the agent.

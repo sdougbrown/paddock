@@ -317,7 +317,11 @@ func TestBuildInitConfigRejectsSeedOverManagedSettings(t *testing.T) {
 }
 
 func TestStageBotfiles(t *testing.T) {
-	src := writeTree(t, map[string]string{"shared/.agents/tool": "script", "harnesses/poo/.config/settings": "config"})
+	src := writeTree(t, map[string]string{
+		"shared/.agents/tool":          "script",
+		"shared/.config/shared/config": "shared",
+		"harnesses/poo/.config/poo":    "config",
+	})
 	if err := os.Chmod(filepath.Join(src, "shared/.agents/tool"), 0o751); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +343,9 @@ func TestStageBotfiles(t *testing.T) {
 			name, body string
 			mode       os.FileMode
 		}{
-			{".agents/tool", "script", 0o700}, {".config/settings", "config", 0o600},
+			{".agents/tool", "script", 0o700},
+			{".config/shared/config", "shared", 0o600},
+			{".config/poo", "config", 0o600},
 		} {
 			path := filepath.Join(root, f.name)
 			b, err := os.ReadFile(path)

@@ -55,7 +55,10 @@ func StageBotfiles(dirs RunDirs, b *plan.BotfilesPlan) error {
 			}
 			rel := src[len(root)+1:]
 			dst := filepath.Join(overlay, rel)
-			if _, err := os.Lstat(dst); err == nil {
+			if st, err := os.Lstat(dst); err == nil {
+				if d.IsDir() && st.IsDir() {
+					return nil
+				}
 				return fmt.Errorf("duplicate destination %q", rel)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return err

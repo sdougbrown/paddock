@@ -198,15 +198,15 @@ func (h HomeFS) applyHomeOverlay(u User) error {
 		if err != nil {
 			return err
 		}
-		dst := path.Join(u.Home, rel)
-		if h.IsMount(dst) {
-			return fmt.Errorf("collision at %q: mount point", rel)
-		}
 		if rel == "." {
 			if !d.IsDir() {
 				return fmt.Errorf("%s is not a directory", root)
 			}
 			return nil
+		}
+		dst := path.Join(u.Home, filepath.ToSlash(rel))
+		if h.IsMount(dst) {
+			return fmt.Errorf("collision at %q: mount point", rel)
 		}
 		if d.IsDir() {
 			if err := h.AgentDir(dst, 0o700, u.UID, u.GID); err != nil {

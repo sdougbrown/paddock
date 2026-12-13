@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Paddock operator profile",
+  "description": "Operator-owned access settings in profiles/<role>.toml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["engine"],
+  "properties": {
+    "engine": {"type": "string", "enum": ["apple-container", "podman", "bwrap"]},
+    "default_spec": {"type": "string"},
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"$ref": "#/definitions/mode"},
+        "readonly": {"$ref": "#/definitions/strings"}
+      }
+    },
+    "workspaces": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "mode": {"$ref": "#/definitions/mode"},
+          "readonly": {"$ref": "#/definitions/strings"}
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "policy": {"type": "string", "enum": ["", "allowlist", "host", "none"]},
+        "run": {"$ref": "#/definitions/strings"},
+        "setup": {"$ref": "#/definitions/strings"}
+      }
+    },
+    "env": {"type": "object", "additionalProperties": {"type": "string"}},
+    "mounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readonly": {"$ref": "#/definitions/strings"}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpus": {"type": "integer", "minimum": 0},
+        "memory": {"type": "string", "pattern": "^([0-9]+[KkMmGg])?$"}
+      }
+    },
+    "claude": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seed_files": {"$ref": "#/definitions/strings"},
+        "skills": {"type": "string"},
+        "agents": {"type": "string"}
+      }
+    },
+    "botfiles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "digest"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        }
+      }
+    }
+  },
+  "if": {"required": ["engine"], "properties": {"engine": {"const": "bwrap"}}},
+  "then": {
+    "properties": {
+      "limits": {"properties": {"cpus": {"const": 0}, "memory": {"const": ""}}},
+      "network": {"properties": {"policy": {"not": {"const": "allowlist"}}}}
+    }
+  },
+  "definitions": {
+    "mode": {"type": "string", "enum": ["", "ro", "rw"]},
+    "strings": {"type": "array", "items": {"type": "string"}}
+  }
+}

@@ -2,6 +2,35 @@
 
 A profile controls what a command can access. A project spec supplies the image layers, environment, and named egress sets that the profile can select. Use [the walkthrough](profiles.md) to build a profile and spec before using this page as a reference.
 
+## Editor schemas
+
+Use the JSON Schema Draft 7 files from the Paddock revision you run. In your TOML editor, associate each schema with the corresponding files:
+
+| TOML file | Schema |
+| --- | --- |
+| Checkout-root `paddock.toml` | [`schemas/project-v1.json`](../schemas/project-v1.json) |
+| `<root>/profiles/*.toml` | [`schemas/profile.json`](../schemas/profile.json) |
+| `<root>/projects/*.toml` and `<root>/projects/*/*.toml` | [`schemas/spec.json`](../schemas/spec.json) |
+
+In a Taplo-based editor, enable schema validation and put the schema comment at the top of the TOML file. Replace the example path with the absolute path to the matching schema in your checkout of Paddock.
+
+```toml
+#:schema file:///home/you/src/paddock/schemas/project-v1.json
+version = 1
+```
+
+The schemas describe fields, types, and enums. They also check some rules within a single document:
+
+- A project `[setup]` needs both `command` and `inputs`. The command must start with a nonempty argument. Use `inputs = []` if setup needs no checkout inputs.
+- A `bwrap` profile cannot request `allowlist`, a nonzero CPU count, or a nonempty memory limit. Explicit `cpus = 0` and `memory = ""` are equivalent to omission.
+- In a spec, either nonempty cache field requires a nonempty command in that same file. A nonempty `image.context` or `image.mise_sha256` requires a Dockerfile in that file.
+
+Run `paddock plan --profile <role>` to check the selected files together. Use `--phase setup` to check legacy operator setup: the cache fields must be paired for setup, but not for run.
+
+Paddock also checks phase-specific egress and workspace requirements, inheritance conflicts, paths and symlinks, and operator authority and consent. A schema pass does not imply a valid plan or permission to run. JSON Schema treats `1.0` as an integer value; Paddock's TOML loader treats it as a float.
+
+`paddock schema` still describes the **CLI**, not TOML files. The Umpire prototype was an authoring experiment; Paddock does not use it to validate TOML at runtime. Its presence hints treat CPU zero as set. They also cannot establish phase, document ownership after flattening, or what a path resolves to on disk.
+
 ## Config root and spec selection
 
 paddock chooses the first nonempty location:

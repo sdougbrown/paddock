@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Paddock operator spec",
+  "description": "One operator-owned layer in projects/<owner>.toml or projects/<owner>/<repo>.toml.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "extends": {"type": "string"},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dockerfile": {"type": "string"},
+        "context": {"type": "string"},
+        "mise_sha256": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"}
+      },
+      "if": {
+        "anyOf": [
+          {"required": ["context"], "properties": {"context": {"minLength": 1}}},
+          {"required": ["mise_sha256"], "properties": {"mise_sha256": {"minLength": 1}}}
+        ]
+      },
+      "then": {"required": ["dockerfile"], "properties": {"dockerfile": {"minLength": 1}}}
+    },
+    "egress": {"type": "object", "additionalProperties": {"$ref": "#/definitions/strings"}},
+    "setup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {"$ref": "#/definitions/strings"},
+        "cache_key": {"type": "string"},
+        "cache_dir": {"type": "string"}
+      },
+      "if": {
+        "anyOf": [
+          {"required": ["cache_key"], "properties": {"cache_key": {"minLength": 1}}},
+          {"required": ["cache_dir"], "properties": {"cache_dir": {"minLength": 1}}}
+        ]
+      },
+      "then": {"required": ["command"], "properties": {"command": {"minItems": 1}}}
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readonly": {"$ref": "#/definitions/strings"}
+      }
+    },
+    "claude": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managed_settings": {"type": "string"}
+      }
+    },
+    "env": {"type": "object", "additionalProperties": {"type": "string"}}
+  },
+  "definitions": {
+    "strings": {"type": "array", "items": {"type": "string"}}
+  }
+}

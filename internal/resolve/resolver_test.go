@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/plan"
 )
@@ -265,6 +268,174 @@ func TestSetupPhasePlan(t *testing.T) {
 			t.Error("run phase mounts the setup cache")
 		}
 	}
+}
+
+func TestSchemaAgainstResolver(t *testing.T) {
+	compiler := jsonschema.NewCompiler()
+	schemas := make(map[string]*jsonschema.Schema)
+	for _, name := range []string{"profile", "spec", "project-v1"} {
+		schema, err := compiler.Compile(filepath.Join("..", "..", "schemas", name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		schemas[name] = schema
+	}
+	check := func(t *testing.T, schema, body string, wantReject bool) {
+		t.Helper()
+		var data map[string]any
+		if err := toml.Unmarshal([]byte(body), &data); err != nil {
+			t.Fatalf("fixture is not TOML: %v", err)
+		}
+		if err := schemas[schema].Validate(data); (err != nil) != wantReject {
+			t.Errorf("editor %s (want refusal: %t): %v\n%s", schema, wantReject, err, body)
+		}
+	}
+	resolve := func(t *testing.T, r *Resolver, opts Options, reason string) *Resolution {
+		t.Helper()
+		p, err := r.Resolve(opts)
+		if reason == "" && err != nil || reason != "" && (err == nil || !strings.Contains(err.Error(), reason)) {
+			t.Fatalf("resolve: %v, want error containing %q (empty means success)", err, reason)
+		}
+		return p
+	}
+
+	t.Run("operator", func(t *testing.T) {
+		r, ws, opts := projectResolver(t)
+		const bwrap = "engine='bwrap'\nworkspace.mode='rw'\n"
+		const podman = "engine='podman'\nworkspace.mode='rw'\n"
+		const cmd = "setup.command=['true']\n"
+		const key = "setup.cache_key='tool.lock'\n"
+		const cacheDir = "/var/cache/paddock/tools"
+		const dir = "setup.cache_dir='" + cacheDir + "'\n"
+		const allowlist = "network.policy='allowlist'\nnetwork.setup=['tools']\n"
+		const egress = "egress.tools=['example.org']\n"
+		const child = "extends='generic'\n"
+		profile := r.Root.ProfilePath(opts.Profile)
+		base := r.Root.SpecPath("generic")
+		leaf := r.Root.SpecPath("child")
+		lock := filepath.Join(ws, "tool.lock")
+		put(t, lock, "fixture")
+		opts.Spec = "child"
+		for _, tc := range []struct {
+			name, profile, base, child, phase string
+			rejectedDoc, reason               string
+			cache                             bool
+		}{
+			{"omitted limits", bwrap, cmd, child, "setup", "", "", false},
+			{"literal zero and empty", bwrap + "limits.cpus=0\nlimits.memory=''\n", cmd, child, "setup", "", "", false},
+			{"nonzero CPU", bwrap + "limits.cpus=2\n", cmd, child, "setup", "profile", "cannot enforce cpu or memory limits", false},
+			{"nonempty memory", bwrap + "limits.memory='0G'\n", cmd, child, "setup", "profile", "cannot enforce cpu or memory limits", false},
+			{"container limits", podman + "limits.cpus=2\nlimits.memory='1G'\n", cmd, child, "setup", "", "", false},
+			{"negative CPU", podman + "limits.cpus=-1\n", cmd, child, "setup", "profile", "must not be negative", false},
+			{"fractional CPU", podman + "limits.cpus=1.5\n", cmd, child, "setup", "profile", "cannot decode TOML float", false},
+			{"integral TOML float is still a float", podman + "limits.cpus=1.0\n", cmd, child, "setup", "", "cannot decode TOML float", false},
+			{"string CPU", bwrap + "limits.cpus='0'\n", cmd, child, "setup", "profile", "cannot decode TOML string", false},
+			{"memory needs a unit", podman + "limits.memory='0'\n", cmd, child, "setup", "profile", "must look like", false},
+			{"unknown engine", "engine='other'\nworkspace.mode='rw'\n", cmd, child, "setup", "profile", "is not supported", false},
+			{"missing engine", "workspace.mode='rw'\n", cmd, child, "setup", "profile", "is not supported", false},
+			{"unknown network policy", podman + "network.policy='other'\n", cmd, child, "setup", "profile", "network.policy:", false},
+			{"named workspace needs path", bwrap + "workspaces.extra.mode='ro'\n", cmd, child, "setup", "profile", "workspaces.extra.path: required", false},
+			{"bwrap allowlist", bwrap + allowlist, cmd + egress, child, "setup", "profile", "cannot enforce an egress allowlist", false},
+			{"podman allowlist setup", podman + allowlist, cmd + egress, child, "setup", "", "", false},
+			{"podman allowlist run needs run sets", podman + allowlist, cmd + egress, child, "run", "", "network.run: allowlist policy needs at least one egress set", false},
+			{"setup needs writable workspace", "engine='bwrap'\nworkspace.mode='ro'\n", cmd, child, "setup", "", "setup needs a read-write workspace", false},
+			{"run without command", bwrap, "", child, "run", "", "", false},
+			{"setup without command", bwrap, "", child, "setup", "", "defines no [setup] command", false},
+			{"both cache values empty", bwrap, "setup.cache_key=''\nsetup.cache_dir=''\n", child, "run", "", "", false},
+			{"cache without command", bwrap, key + dir, child, "run", "spec", "set without command", false},
+			{"cache with empty argv", bwrap, "setup.command=[]\n" + key + dir, child, "setup", "spec", "set without command", false},
+			{"legacy empty argv0", bwrap, "setup.command=['']\n", child, "setup", "", "", false},
+			{"key alone in setup", bwrap, cmd + key, child, "setup", "", "must be set together", false},
+			{"dir alone in setup", bwrap, cmd + dir, child, "setup", "", "must be set together", false},
+			{"key alone in run", bwrap, cmd + key, child, "run", "", "", false},
+			{"dir alone in run", bwrap, cmd + dir, child, "run", "", "", false},
+			{"cache pair in run", bwrap, cmd + key + dir, child, "run", "", "", false},
+			{"parent command cannot satisfy child", bwrap, cmd, child + key + dir, "setup", "child", "set without command", false},
+			{"both documents define a command", bwrap, cmd + key, child + cmd + dir, "setup", "", "setup.command: already defined by a parent spec", false},
+			{"unclean cache path even in run", bwrap, cmd + key + "setup.cache_dir='/var/cache/paddock/tools/'\n", child, "run", "", "must be a clean absolute path strictly under", false},
+			{"image context without Dockerfile", bwrap, cmd + "image.context='src'\n", child, "setup", "spec", "image.context: set without image.dockerfile", false},
+			{"spec credential source", bwrap, "env.TOKEN='file:token'\n", child, "run", "", "specs may only set literal env values", false},
+			{"profile hooks refused", bwrap + "[hooks]\n", cmd, child, "setup", "profile", "host hooks are not supported", false},
+			{"spec hooks refused", bwrap, cmd + "[hooks]\n", child, "setup", "spec", "host hooks are not supported", false},
+			{"cache pair with regular file", bwrap, cmd + key + dir, child, "setup", "", "", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				check(t, "profile", tc.profile, tc.rejectedDoc == "profile")
+				check(t, "spec", tc.base, tc.rejectedDoc == "spec")
+				check(t, "spec", tc.child, tc.rejectedDoc == "child")
+				put(t, profile, tc.profile)
+				put(t, base, tc.base)
+				put(t, leaf, tc.child)
+				o := opts
+				o.Phase = tc.phase
+				p := resolve(t, r, o, tc.reason)
+				if p == nil {
+					return
+				}
+				cacheHost := ""
+				if p.Setup != nil {
+					cacheHost = p.Setup.CacheHost
+				}
+				mount, mounted := plan.Mount{}, false
+				for _, m := range p.Mounts {
+					if m.Guest == cacheDir {
+						mount, mounted = m, true
+					}
+				}
+				if mounted != tc.cache || (cacheHost != "") != tc.cache || tc.cache && (mount.ReadOnly || mount.Host != cacheHost) {
+					t.Fatalf("cache host %q, mount %+v, want cache mounted rw: %t", cacheHost, mount, tc.cache)
+				}
+				switch tc.name {
+				case "literal zero and empty":
+					put(t, profile, bwrap)
+					if !reflect.DeepEqual(p.Plan, resolve(t, r, o, "").Plan) {
+						t.Fatal("literal zero/empty limits changed the plan")
+					}
+				case "cache pair with regular file":
+					if err := os.Remove(lock); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(base, lock); err != nil {
+						t.Fatal(err)
+					}
+					resolve(t, r, o, "resolves outside the workdir")
+				}
+			})
+		}
+	})
+
+	t.Run("project", func(t *testing.T) {
+		r, ws, opts := projectResolver(t)
+		for _, tc := range []struct {
+			name, body, reason string
+			editorReject       bool
+		}{
+			{"version only", "version=1\n", "", false},
+			{"setup without checkout inputs", "version=1\n[setup]\ncommand=['true','']\ninputs=[]\n", "", false},
+			{"missing version", "", "version: expected 1", true},
+			{"unsupported version", "version=2\n", "version: expected 1", true},
+			{"string version", "version='1'\n", "invalid TOML syntax or field type", true},
+			{"inputs without command", "version=1\nsetup.inputs=[]\n", "setup.command: nonempty argv", true},
+			{"command without inputs", "version=1\nsetup.command=['true']\n", "setup.inputs: required", true},
+			{"empty argv", "version=1\nsetup.command=[]\nsetup.inputs=[]\n", "setup.command: nonempty argv", true},
+			{"empty argv0", "version=1\nsetup.command=['']\nsetup.inputs=[]\n", "setup.command: nonempty argv", true},
+			{"NUL in argv", "version=1\nsetup.command=['true',\"\\u0000\"]\nsetup.inputs=[]\n", "setup.command: NUL is not allowed", true},
+			{"wrong input element type", "version=1\nsetup.command=['true']\nsetup.inputs=[1]\n", "invalid TOML syntax or field type", true},
+			{"unknown tools manifest", "version=1\ntools.manifest='other.toml'\n", "tools.manifest: expected", true},
+			{"invalid bundle name", "version=1\nbotfiles.bundle='bad name'\n", "botfiles.bundle: expected", true},
+			{"project engine refused", "version=1\nengine='podman'\n", "unknown key", true},
+			{"unknown nested key", "version=1\nsetup.command=['true']\nsetup.inputs=[]\nsetup.cache_dir='elsewhere'\n", "unknown key", true},
+			{"missing protection directory", "version=1\nprotect=['missing']\n", `protect "missing"`, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				check(t, "project-v1", tc.body, tc.editorReject)
+				put(t, filepath.Join(ws, config.ProjectFile), tc.body)
+				if p := resolve(t, r, opts, tc.reason); p != nil && (p.Project == nil || p.Project.Trust != "missing") {
+					t.Fatalf("expected a project plan without consent, got %+v", p.Project)
+				}
+			})
+		}
+	})
 }
 
 func TestWorkdir(t *testing.T) {

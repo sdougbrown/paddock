@@ -11,6 +11,26 @@ import (
 	"github.com/sdougbrown/paddock/internal/engine"
 )
 
+func TestPrepareRequiresConsentBeforeEngine(t *testing.T) {
+	_, _, flags := trustFixture(t)
+	orig := newEngine
+	defer func() { newEngine = orig }()
+	newEngine = func(string) (engine.Engine, error) {
+		t.Fatal("engine created without consent")
+		return nil, nil
+	}
+	for _, args := range [][]string{{"prepare", "--refresh"}, {"prepare"}, {"run"}} {
+		args = append(append(args, flags...), "--no-prompt")
+		if args[0] == "run" {
+			args = append(args, "--", "true")
+		}
+		var out, diag bytes.Buffer
+		if code := run(args, &out, &diag); code != 1 || out.Len() != 0 || !strings.Contains(diag.String(), "consent is missing") {
+			t.Fatalf("%v: exit=%d stdout=%q stderr=%q", args, code, &out, &diag)
+		}
+	}
+}
+
 func TestProjectRunRefusesBeforeEngine(t *testing.T) {
 	ws := planFixture(t)
 	t.Setenv("HOME", t.TempDir())
@@ -37,7 +57,7 @@ func TestProjectRunRefusesBeforeEngine(t *testing.T) {
 			put(body)
 			var stdout, stderr bytes.Buffer
 			code := run(append(append([]string{"run"}, flags...), "--", "true"), &stdout, &stderr)
-			if code != 1 || calls != 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "not wired") {
+			if code != 1 || calls != 0 || stdout.Len() != 0 || stderr.Len() == 0 {
 				t.Fatalf("exit=%d engine=%d stdout=%q stderr=%q", code, calls, &stdout, &stderr)
 			}
 			for _, p := range []string{".cache", ".local"} {

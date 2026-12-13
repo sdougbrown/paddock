@@ -99,13 +99,10 @@ func TestProjectCLIStreams(t *testing.T) {
 		{"redirect stdout", "consent", "", "consent is missing", 1, false, 1},
 		{"redirect stderr", "consent", "", "consent is missing", 2, false, 1},
 		{"supervised no-prompt", "no-prompt", "", "consent is missing", -1, false, 1},
-		{"actual unwired run", "run", "", "not wired", -1, false, 1},
+		{"unattended run", "run", "", "consent is missing", -1, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ws, home, _ := trustFixture(t)
-			if tc.mode == "run" {
-				putProject(t, ws, "[tools]\n")
-			}
 			master, slave := openTestPTY(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

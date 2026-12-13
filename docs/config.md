@@ -80,13 +80,30 @@ regardless of adapter. It does not require the launch configuration files. Plan 
 sources of effective settings even without a manifest, and reports consent status when a
 manifest is present.
 
-This build does not execute project tools, setup or Botfiles requests. Approval stores consent
-but does not make those features runnable. For an unknown target, Paddock reports version metadata
-but cannot check platform artifact checksums or URLs or approve the request. A protection-only
-manifest does not need consent. `run --verify`, `plan --phase
-setup`, and legacy `setup` use operator settings only. Without a manifest, existing behavior is
-unchanged except for the writable-bind safety rule below. Supervisors that allocate a PTY should
-pass `run --no-prompt`.
+### Running a prepared project
+
+On Linux amd64, use direct rootless Podman with the operator image already available locally.
+From the checkout, `paddock run --profile dev -- make test` reviews new or changed inputs
+on a foreground terminal, prepares missing generations, then runs `make test`. A protection-only
+manifest needs no consent. For unattended use, pass `--no-prompt` before `--` and approve the
+digest separately. Missing or stale consent stops the launch.
+
+Setup runs against a snapshot of `inputs`. Write results under `$PADDOCK_OUTPUT`; the worker
+reads them at `$PADDOCK_DEPENDENCIES`. Both tools and results are read-only in the worker.
+Paddock prepends the installed bin directories to `PATH` without running project activation.
+For the single-file mise HTTP backend, put each locked artifact in the operator config root at
+`prep-sources/<64 lowercase SHA-256 hex digits>`. Paddock verifies these bytes before installation.
+The image pin covers the guest mise executable itself.
+
+- `paddock prepare --profile dev` prewarms the same cache without launching a worker.
+  Add `--refresh` to rebuild from the same pins, or `--no-prompt` for unattended use.
+- `paddock cache inspect` lists native generations across the operator's checkouts.
+- `paddock cache gc` removes unused generations, including unpinned current ones. It skips
+  unresolved runtimes and leaves image layers, worker state and legacy setup caches alone.
+
+Prepared launches currently require a profile without the Claude image layer or a Botfiles
+bundle. Unknown targets cannot be approved. `run --verify`, `plan --phase setup`, and legacy
+`setup` use operator settings only.
 
 Paddock refuses writable binds overlapping `$HOME/.local/state/paddock/trust`, even before the
 trust directory exists. The check covers aliases, legacy setup caches, and Claude transcript

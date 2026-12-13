@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 
 	"github.com/sdougbrown/cli-contract"
 
@@ -65,6 +65,7 @@ Operational failures exit 1; usage errors exit 2.`,
 		Commands: []*clicontract.Command{
 			newPlanCmd(),
 			newRunCmd(),
+			newPrepareCmd(),
 			newSetupCmd(),
 			newTrustCmd(),
 			newCacheCmd(),
@@ -223,18 +224,25 @@ func newRunCmd() *clicontract.Command {
 			if err != nil {
 				return nil, err
 			}
+			var code int
 			if p.Review.NeedsConsent() {
-				if err := consent(ctx, p, o, inv.Bools["no-prompt"], os.Stdin, os.Stdout, stderr, func() error { return nil }); err != nil {
+				b, err := authorizedBuilder(ctx, p, o, inv.Bools["no-prompt"], stderr)
+				if err != nil {
 					return nil, err
 				}
-			}
-			eng, err := newEngine(p.Engine)
-			if err != nil {
-				return nil, err
-			}
-			code, err := eng.Run(ctx, p.Plan, engine.Options{Verify: inv.Bools["verify"]})
-			if err != nil {
-				return nil, err
+				code, err = b.Run(ctx, p)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				eng, err := newEngine(p.Engine)
+				if err != nil {
+					return nil, err
+				}
+				code, err = eng.Run(ctx, p.Plan, engine.Options{Verify: inv.Bools["verify"]})
+				if err != nil {
+					return nil, err
+				}
 			}
 			if code != 0 {
 				return nil, exitCodeError(code)
@@ -257,10 +265,10 @@ func checkWiredProject(features []string) error {
 }
 
 func projectUnavailable(features []string) string {
-	if len(features) == 0 {
-		return ""
+	if slices.Contains(features, "botfiles") {
+		return "project botfiles installation is unavailable; remove the bundle request"
 	}
-	return "project " + strings.Join(features, ", ") + " not wired in this build"
+	return ""
 }
 
 // newSetupCmd runs the spec's setup command in a paddock with the dependency

@@ -85,16 +85,14 @@ func TestTrustLifecycle(t *testing.T) {
 	digest := readPlan("missing")
 	if review := invoke(0, append([]string{"trust", "review"}, flags...)...); !strings.Contains(review, digest) {
 		t.Fatalf("plan and review disagree: %s", review)
-	} else if !strings.Contains(review, "setup not wired in this build") {
-		t.Errorf("review did not explain availability: %s", review)
 	}
 	approve := append([]string{"trust", "approve"}, flags...)
 	invoke(1, append(approve, "--digest", "sha256:"+strings.Repeat("1", 64))...)
 	if _, err := os.Lstat(resolve.StateRoot(home)); !os.IsNotExist(err) {
 		t.Fatalf("inspection/refusal changed state: %v", err)
 	}
-	if out := invoke(0, append(approve, "--digest", digest)...); !strings.Contains(out, "Consent stored") || !strings.Contains(out, "setup not wired in this build") {
-		t.Errorf("approval did not distinguish consent from availability: %s", out)
+	if out := invoke(0, append(approve, "--digest", digest)...); !strings.Contains(out, "Consent stored") {
+		t.Errorf("approval did not confirm consent: %s", out)
 	}
 	if got := readPlan("current"); got != digest {
 		t.Fatalf("approval changed review digest: %s", got)

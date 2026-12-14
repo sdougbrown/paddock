@@ -8,8 +8,8 @@ github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
-github.com/sdougbrown/botfiles v0.2.0 h1:lVN0j8dTiaspO61+d32Sokg2Oi3vm6wHrBG82PZhQaY=
-github.com/sdougbrown/botfiles v0.2.0/go.mod h1:bFE4kyZHd9RdcyuPduYOc8ujsjqcaMyMyH+Od2lz1a8=
+github.com/sdougbrown/botfiles v0.2.2 h1:AqgcUb1NXb3slpLVxTr6isss2ckrvPHFes37i4WdlPU=
+github.com/sdougbrown/botfiles v0.2.2/go.mod h1:bFE4kyZHd9RdcyuPduYOc8ujsjqcaMyMyH+Od2lz1a8=
 github.com/sdougbrown/cli-contract v0.10.0 h1:W6+jFVclqH6fB+D5gJWW80avdUzQTDYlL5XeTn2XqQQ=
 github.com/sdougbrown/cli-contract v0.10.0/go.mod h1:gUVC+vCw8jx+czT9PMdPsMQPq4pJMWBh0tsOoOKdEMo=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=

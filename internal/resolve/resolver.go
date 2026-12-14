@@ -214,8 +214,8 @@ func (r *Resolver) botfiles(prof *config.Profile, m *Merged, engine, adapter str
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
 	}
-	if b.Variant != "" || len(b.SkillSets) > 0 || len(harnesses) > 1 {
-		return nil, nil, errors.New("botfiles.toml is required for variant, skill_sets, or multiple harnesses")
+	if b.Variant != "" || len(b.Variants) > 0 || len(b.SkillSets) > 0 || len(harnesses) > 1 {
+		return nil, nil, errors.New("botfiles.toml is required for variant, variants, skill_sets, or multiple harnesses")
 	}
 	if len(harnesses) == 1 {
 		adapter = harnesses[0]
@@ -252,6 +252,16 @@ func botfilesHarnesses(b *config.ProfileBotfiles, adapter string) []string {
 	return nil
 }
 
+func botfilesVariants(b *config.ProfileBotfiles) []string {
+	if len(b.Variants) > 0 {
+		return slices.Clone(b.Variants)
+	}
+	if b.Variant != "" {
+		return []string{b.Variant}
+	}
+	return nil
+}
+
 // botfilesManifest resolves the selection through botfiles.toml. Any load or
 // resolve error fails closed: a manifest that names a missing harness, variant,
 // or skill set is an operator error, not a partial install.
@@ -261,11 +271,15 @@ func (r *Resolver) botfilesManifest(prof *config.Profile, m *Merged, engine, sou
 	if err != nil {
 		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
 	}
-	res, err := manifest.Resolve(botfiles.Select{Harnesses: harnesses, Variant: b.Variant, SkillSetsOverride: b.SkillSets})
+	variants := botfilesVariants(b)
+	res, err := manifest.Resolve(botfiles.Select{Harnesses: harnesses, Variants: variants, SkillSetsOverride: b.SkillSets})
 	if err != nil {
 		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
 	}
-	out := &plan.BotfilesPlan{Source: source, Harnesses: slices.Clone(harnesses), Variant: b.Variant, SkillSets: slices.Clone(b.SkillSets), Manifest: true}
+	out := &plan.BotfilesPlan{Source: source, Harnesses: slices.Clone(harnesses), Variants: variants, SkillSets: slices.Clone(b.SkillSets), Manifest: true}
+	if len(variants) == 1 {
+		out.Variant = variants[0]
+	}
 	// A single harness still reads as the legacy adapter, so downstream code
 	// and operators see one field for "which harness" when there is only one.
 	if len(harnesses) == 1 {

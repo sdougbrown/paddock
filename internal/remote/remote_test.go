@@ -200,6 +200,36 @@ func TestReadOnlyWorker(t *testing.T) {
 	}
 }
 
+func TestRemoteWorkerBotfilesExpandHomeUsesRemoteHome(t *testing.T) {
+	ctx := t.Context()
+	tr := local{}
+	ws := t.TempDir()
+	bot := t.TempDir()
+	base := filepath.Join(t.TempDir(), "remote")
+	write(t, ws+"/file", "ok")
+	write(t, bot+"/botfiles.toml", "version = 1\n\n[[shared.compose]]\ndest = \".config/app.json\"\nsources = [\"app.json\"]\nexpand_home = true\n")
+	write(t, bot+"/app.json", `{"prompt": "{HOME}/.agents/AGENTS.md"}`)
+	if _, err := SyncCheckout(ctx, tr, ws, base, false); err != nil {
+		t.Fatal(err)
+	}
+	defer CleanupRemoteDir(ctx, tr, base)
+	p := &plan.Plan{
+		Workspace: ws, Workdir: ws,
+		Network:  plan.Network{Policy: "host"},
+		Botfiles: &plan.BotfilesPlan{Source: bot, Manifest: true},
+		Argv:     []string{"sh", "-ec", `cat "$HOME/.config/app.json"`},
+	}
+	var out bytes.Buffer
+	code, err := RunWorker(ctx, tr, p, base, "w1", WorkerOptions{Stdout: &out})
+	if err != nil || code != 0 {
+		t.Fatalf("RunWorker = code %d err %v", code, err)
+	}
+	wantHome := base + "/workers/w1/home/.agents/AGENTS.md"
+	if !strings.Contains(out.String(), wantHome) || strings.Contains(out.String(), "paddock-home-") {
+		t.Fatalf("remote app.json = %s, want %q without local staging temp dir", out.String(), wantHome)
+	}
+}
+
 type onReady func()
 
 func (f onReady) Write(b []byte) (int, error) { f(); return len(b), nil }

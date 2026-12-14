@@ -41,11 +41,15 @@ func stageHome(ctx context.Context, tr Transport, p *plan.Plan, dir string, gete
 	if err != nil {
 		return nil, err
 	}
-	u.Home = filepath.Join(tmp, "home")
+	u.Home = path.Join(dir, "home")
 	st, err := runstage.Stage(p, u, getenv, "", dirs, nil, false)
 	if err != nil {
 		return nil, err
 	}
+	// Stage expanded any botfiles {HOME} tokens for the remote worker's home;
+	// materialize the tree locally under tmp before tarring it across SSH.
+	localHome := filepath.Join(tmp, "home")
+	st.Cfg.User.Home = localHome
 	// Never write to the local machine's system settings path.
 	st.Cfg.Claude.ManagedSettings = nil
 	fs := initcfg.NewHomeFS("/", st.Cfg)
@@ -55,7 +59,7 @@ func stageHome(ctx context.Context, tr Transport, p *plan.Plan, dir string, gete
 		return nil, err
 	}
 	if st.Settings != "" {
-		file := runstage.UserSettingsPath(u.Home)
+		file := runstage.UserSettingsPath(localHome)
 		if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			return nil, err
 		}
@@ -63,7 +67,7 @@ func stageHome(ctx context.Context, tr Transport, p *plan.Plan, dir string, gete
 			return nil, err
 		}
 	}
-	names, err := treeFiles(u.Home)
+	names, err := treeFiles(localHome)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +75,7 @@ func stageHome(ctx context.Context, tr Transport, p *plan.Plan, dir string, gete
 umask 077
 mkdir -p "$1/workers"
 mkdir "$2" "$2/home"
-tar -xf - -C "$2/home"`, Args: []string{path.Dir(path.Dir(dir)), dir}}, u.Home, names)
+tar -xf - -C "$2/home"`, Args: []string{path.Dir(path.Dir(dir)), dir}}, localHome, names)
 	return st.Cfg.Env, err
 }
 

@@ -144,6 +144,13 @@ memory = "6G"
 			}
 		}},
 		{"botfiles empty skill set name", ok + "[botfiles]\nsource = \"~/botfiles\"\nskill_sets = [\"\"]\n", "empty skill set name", nil},
+		{"botfiles composable variants", ok + "[botfiles]\nsource = \"~/botfiles\"\nvariants = [\"personal\", \"cloud\"]\n", "", func(t *testing.T, p *Profile) {
+			if !slices.Equal(p.Botfiles.Variants, []string{"personal", "cloud"}) || p.Botfiles.Variant != "" {
+				t.Fatalf("botfiles = %+v", p.Botfiles)
+			}
+		}},
+		{"botfiles variant and variants", ok + "[botfiles]\nsource = \"~/botfiles\"\nvariant = \"work\"\nvariants = [\"cloud\"]\n", "variant and variants are mutually exclusive", nil},
+		{"botfiles empty variant entry", ok + "[botfiles]\nsource = \"~/botfiles\"\nvariants = [\"work\", \"\"]\n", "empty variant name", nil},
 		{"valid zero cpus", strings.Replace(ok, "cpus = 4", "cpus = 0", 1), "", func(t *testing.T, p *Profile) {
 			if p.Limits.CPUs != 0 {
 				t.Fatalf("limits.cpus = %d, want 0", p.Limits.CPUs)

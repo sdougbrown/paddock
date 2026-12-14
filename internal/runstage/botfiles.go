@@ -26,9 +26,15 @@ func StagedHomeOverlayDir(dirs RunDirs) string {
 // sources and never reads the host target or a local overlay. A legacy plan
 // copies shared/ and harnesses/<adapter>/ directly.
 func StageBotfiles(dirs RunDirs, b *plan.BotfilesPlan) error {
+	return StageBotfilesForHome(dirs, b, "")
+}
+
+// StageBotfilesForHome builds the selected trees in a private, portable home
+// overlay, expanding {HOME} in manifest compose entries to guestHome when set.
+func StageBotfilesForHome(dirs RunDirs, b *plan.BotfilesPlan, guestHome string) error {
 	overlay := StagedHomeOverlayDir(dirs)
 	if b.Manifest {
-		if err := stageBotfilesManifest(overlay, b); err != nil {
+		if err := stageBotfilesManifest(overlay, b, guestHome); err != nil {
 			return fmt.Errorf("botfiles: %w", err)
 		}
 		return nil
@@ -57,19 +63,23 @@ func StageBotfiles(dirs RunDirs, b *plan.BotfilesPlan) error {
 // stageBotfilesManifest loads the manifest again and applies the plan's
 // selection to overlay. Load and Resolve are pure reads, so resolving twice
 // (at plan time and here) cannot disagree.
-func stageBotfilesManifest(overlay string, b *plan.BotfilesPlan) error {
+func stageBotfilesManifest(overlay string, b *plan.BotfilesPlan, guestHome string) error {
 	manifest, err := botfiles.Load(b.Source)
 	if err != nil {
 		return err
 	}
-	res, err := manifest.Resolve(botfiles.Select{Harnesses: b.Harnesses, Variant: b.Variant, SkillSetsOverride: b.SkillSets})
+	sel := botfiles.Select{Harnesses: b.Harnesses, Variants: b.Variants, SkillSetsOverride: b.SkillSets}
+	if len(sel.Variants) == 0 && b.Variant != "" {
+		sel.Variant = b.Variant
+	}
+	res, err := manifest.Resolve(sel)
 	if err != nil {
 		return err
 	}
 	if err := os.Mkdir(overlay, 0o700); err != nil {
 		return err
 	}
-	_, err = res.Apply(overlay, botfiles.ModeCopy, botfiles.ApplyOptions{})
+	_, err = res.Apply(overlay, botfiles.ModeCopy, botfiles.ApplyOptions{HomeDir: guestHome})
 	return err
 }
 

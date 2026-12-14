@@ -110,6 +110,7 @@ type BotfilesPlan struct {
 	Adapter   string   `json:"adapter,omitempty"`
 	Harnesses []string `json:"harnesses,omitempty"`
 	Variant   string   `json:"variant,omitempty"`
+	Variants  []string `json:"variants,omitempty"`
 	SkillSets []string `json:"skill_sets,omitempty"`
 	Manifest  bool     `json:"manifest,omitempty"`
 }

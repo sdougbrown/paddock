@@ -72,12 +72,11 @@ func (e *Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (int, 
 	defer dirs.Remove()
 	home := filepath.Join(dirs.Root, "home")
 	defer os.RemoveAll(home)
+	u.Home = home
 	st, err := runstage.Stage(p, u, e.getenv, tdir, dirs, nil, false)
 	if err != nil {
 		return 1, err
 	}
-	u.Home = home
-	st.Cfg.User = u
 	if tdir != "" {
 		// The projects symlink must lead to the parent of the bound project.
 		st.Cfg.Claude.TranscriptDir = filepath.Dir(tdir)

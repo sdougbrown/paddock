@@ -198,6 +198,7 @@ func TestResolveBotfilesManifestFailsClosed(t *testing.T) {
 func TestResolveBotfilesLegacyRequiresManifestForSelection(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"variant", "harnesses = [\"poo\"]\nvariant = \"work\"\n"},
+		{"variants", "harnesses = [\"poo\"]\nvariants = [\"personal\", \"cloud\"]\n"},
 		{"skill_sets", "harnesses = [\"poo\"]\nskill_sets = [\"review\"]\n"},
 		{"multiple harnesses", "harnesses = [\"poo\", \"opencode\"]\n"},
 	} {
@@ -214,7 +215,7 @@ func TestResolveBotfilesLegacyRequiresManifestForSelection(t *testing.T) {
 			}
 			useProfile(t, r, "[workspace]\nmode = \"rw\"\n[botfiles]\nsource = \""+src+"\"\n"+tc.body)
 			_, err := r.Resolve(Options{Profile: "p", Spec: "afresh/scanner"})
-			if err == nil || !strings.Contains(err.Error(), "botfiles.toml is required for variant, skill_sets, or multiple harnesses") {
+			if err == nil || !strings.Contains(err.Error(), "botfiles.toml is required for variant, variants, skill_sets, or multiple harnesses") {
 				t.Fatalf("Resolve = %v, want the botfiles.toml requirement", err)
 			}
 		})

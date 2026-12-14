@@ -222,23 +222,32 @@ func TestResolveBotfilesLegacyRequiresManifestForSelection(t *testing.T) {
 	}
 }
 
-func TestResolveBotfilesSkipsAgentToolsOnRemoteEngines(t *testing.T) {
+func TestResolveBotfilesAgentToolsOnRemoteEngines(t *testing.T) {
 	r, ws := testResolver(t, "", errors.New("no remote"))
 	if err := os.WriteFile(filepath.Join(ws, "yarn.lock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	src := manifestTree(t)
-	useProfile(t, r, "[workspace]\nmode = \"rw\"\n[botfiles]\nsource = \""+src+"\"\nharnesses = [\"poo\"]\n")
+	// SSH runs containers and installs agent tools into its own remote cache.
 	useEngineProfile(t, r, "engine = \"ssh\"\n[remote]\nhost = \"builder\"\n[workspace]\nmode = \"ro\"\n[botfiles]\nsource = \""+src+"\"\nharnesses = [\"poo\"]\n")
 	p, err := r.Resolve(Options{Profile: "p", Spec: "afresh"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.AgentTools != nil {
-		t.Fatalf("remote engine resolved agent tools: %+v", p.AgentTools)
+	if p.AgentTools == nil || p.AgentTools.CacheHost != "" || p.AgentTools.CacheGuest != agentToolsGuest || len(p.AgentTools.MiseTOML) == 0 {
+		t.Fatalf("ssh agent tools = %+v, want remote mise tools with guest %q", p.AgentTools, agentToolsGuest)
 	}
 	if p.Botfiles == nil || !p.Botfiles.Manifest {
 		t.Fatalf("botfiles = %+v", p.Botfiles)
+	}
+	// Boxery runs directly in a pooled VM and skips container tool caches.
+	useEngineProfile(t, r, "engine = \"boxery\"\n[boxery]\nhost = \"builder\"\n[workspace]\nmode = \"ro\"\n[botfiles]\nsource = \""+src+"\"\nharnesses = [\"poo\"]\n")
+	q, err := r.Resolve(Options{Profile: "p", Spec: "afresh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.AgentTools != nil {
+		t.Fatalf("boxery engine resolved agent tools: %+v", q.AgentTools)
 	}
 }
 

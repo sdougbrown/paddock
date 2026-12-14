@@ -13,12 +13,12 @@ import (
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
-func (h *host) tools(ctx context.Context, p *plan.Plan, id string, sigs <-chan os.Signal) error {
-	t := *p.Tools
-	p.Tools = &t
+func (h *host) installTools(ctx context.Context, p *plan.Plan, slot **plan.ToolsPlan, subdir, runName, id string, sigs <-chan os.Signal) error {
+	t := **slot
+	*slot = &t
 	t.Target = "linux-" + h.arch
 	t.Hash = resolve.ToolsHash(t.Target, t.MiseTOML, t.MiseLock)
-	root := path.Join(p.Remote.WorkdirRoot, "cache/tools", h.arch, t.Hash)
+	root := path.Join(p.Remote.WorkdirRoot, subdir, h.arch, t.Hash)
 	var bins bytes.Buffer
 	read := remote.Command{Script: `test ! -L "$1/data" && test -d "$1/data" && test ! -L "$1/bin-paths.txt" && test -f "$1/bin-paths.txt" && cat "$1/bin-paths.txt"`, Args: []string{root}, Stdout: &bins}
 	code, err := h.tr.Run(ctx, read)
@@ -42,8 +42,8 @@ func (h *host) tools(ctx context.Context, p *plan.Plan, id string, sigs <-chan o
 		}
 		const build = "/var/cache/paddock/tools-build"
 		install := &plan.Plan{Phase: plan.PhaseSetup, Limits: p.Limits, Network: net, Workspace: build, Workdir: build, Mounts: []plan.Mount{{Host: path.Join(tmp, "build"), Guest: build}}, Argv: []string{"sh", "-ec", runstage.InstallTools, "sh", build}}
-		fmt.Fprintf(h.Stderr, "paddock: installing mise tools for %s\n", t.Target)
-		code, err = h.run(ctx, install, tmp, id+"-tools", id, false, sigs)
+		fmt.Fprintf(h.Stderr, "paddock: installing mise tools for %s into %s\n", t.Target, t.CacheGuest)
+		code, err = h.run(ctx, install, tmp, runName, id, false, sigs)
 		if err != nil {
 			return err
 		}

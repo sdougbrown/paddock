@@ -372,6 +372,24 @@ func TestSSHVerifyToolsAndExport(t *testing.T) {
 	}
 }
 
+func TestSSHAgentToolsCacheAndPath(t *testing.T) {
+	e, p := fixture(t)
+	var out bytes.Buffer
+	e.Stdout = &out
+	p.AgentTools = &plan.ToolsPlan{
+		MiseTOML:   []byte("[tools]\ngo = \"1.26\"\n\"github:sdougbrown/poo\" = \"0.27.5\"\n"),
+		CacheGuest: "/var/cache/paddock/agent-tools",
+		Network:    plan.Network{Policy: "host"},
+	}
+	p.Argv = []string{"sh", "-c", "true"}
+	if code, err := e.Run(t.Context(), &p, engine.Options{}); err != nil || code != 0 {
+		t.Fatal(code, err, out.String())
+	}
+	if log := read(t, e.SSHBin+".runtime"); !strings.Contains(log, "cache/agent-tools/") || !strings.Contains(log, "/data:/var/cache/paddock/agent-tools:ro") {
+		t.Fatalf("runtime log missing agent-tools mount:\n%s", log)
+	}
+}
+
 func TestCancelFresh(t *testing.T) {
 	e, p := fixture(t)
 	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)

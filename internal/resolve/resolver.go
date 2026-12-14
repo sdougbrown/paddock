@@ -285,7 +285,7 @@ func (r *Resolver) botfilesManifest(prof *config.Profile, m *Merged, engine, sou
 	if len(harnesses) == 1 {
 		out.Adapter = harnesses[0]
 	}
-	if miseTOML := res.MiseTOML(); len(miseTOML) > 0 && !config.IsRemoteEngine(engine) {
+	if miseTOML := res.MiseTOML(); len(miseTOML) > 0 && engine != config.EngineBoxery {
 		return out, r.newToolsPlan(prof, m, engine, agentToolsSubdir, agentToolsGuest, miseTOML), nil
 	}
 	return out, nil, nil

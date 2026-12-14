@@ -102,6 +102,50 @@ func TestGitSyncAndExport(t *testing.T) {
 		}
 	}
 }
+func TestExportBranch(t *testing.T) {
+	ctx := t.Context()
+	ws, base := t.TempDir(), t.TempDir()+"/remote"
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		b, err := git(ctx, dir, args...)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return string(b)
+	}
+	commit := func(dir, msg string) {
+		run(dir, "-c", "user.name=T", "-c", "user.email=t@test", "commit", "--allow-empty", "-qm", msg)
+	}
+	run(ws, "init", "-q")
+	commit(ws, "base")
+	run(ws, "branch", "existing")
+	write(t, ws+"/tracked", "staged")
+	run(ws, "add", "tracked")
+	write(t, ws+"/tracked", "dirty")
+	s, err := SyncCheckout(ctx, local{}, ws, base, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := base + "/ws"
+	export := func(name string) error { return ExportBranch(ctx, local{}, remote, ws, s.HeadSHA, name) }
+	if err = export("result"); err == nil || !strings.Contains(err.Error(), "no new commits") {
+		t.Fatal(err)
+	}
+	commit(remote, "first")
+	commit(remote, "second")
+	for _, name := range []string{"", "-bad", "existing"} {
+		if err = export(name); err == nil {
+			t.Fatal("accepted", name)
+		}
+	}
+	if err = export("review/work"); err != nil {
+		t.Fatal(err)
+	}
+	if run(ws, "rev-parse", "review/work") != run(remote, "rev-parse", "HEAD") || run(ws, "rev-parse", "existing") != s.HeadSHA+"\n" || run(ws, "rev-parse", "HEAD") != s.HeadSHA+"\n" || run(ws, "show", ":tracked") != "staged" {
+		t.Fatal("unexpected local refs or index")
+	}
+	check(t, ws+"/tracked", "dirty")
+}
 func TestReadOnlyWorker(t *testing.T) {
 	ws, base, bot := t.TempDir(), t.TempDir()+"/base", t.TempDir()
 	tr := local{}

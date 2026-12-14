@@ -50,7 +50,7 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 			return out, err
 		}
 	}
-	if config.IsRemoteEngine(p.Engine) || c.Mise == "" && len(c.Tools) == 0 {
+	if p.Engine == config.EngineBoxery || c.Mise == "" && len(c.Tools) == 0 {
 		return out, nil
 	}
 	data := c.MiseTOML
@@ -64,18 +64,18 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 	}
 	target := "linux-" + runtime.GOARCH
 	switch p.Engine {
+	case config.EngineSSH:
+		target = "linux-remote"
 	case "apple-container":
 		target = "linux-arm64"
 	case "bwrap":
 		target = runtime.GOOS + "-" + runtime.GOARCH
 	}
-	h := sha256.New()
-	for _, part := range [][]byte{[]byte(target), data, c.MiseLock} {
-		fmt.Fprintf(h, "%d\n", len(part))
-		h.Write(part)
+	key := ToolsHash(target, data, c.MiseLock)
+	var host string
+	if p.Engine != config.EngineSSH {
+		host = filepath.Join(CacheRoot(r.Home), "tools", target, key)
 	}
-	key := fmt.Sprintf("%x", h.Sum(nil)[:8])
-	host := filepath.Join(CacheRoot(r.Home), "tools", target, key)
 	guest := "/var/cache/paddock/tools"
 	if p.Engine == "bwrap" {
 		guest = host
@@ -85,4 +85,13 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 	t.Network, t.NetworkError = network(prof, m, plan.PhaseSetup)
 	p.Tools = t
 	return out, nil
+}
+
+func ToolsHash(target string, data, lock []byte) string {
+	h := sha256.New()
+	for _, part := range [][]byte{[]byte(target), data, lock} {
+		fmt.Fprintf(h, "%d\n", len(part))
+		h.Write(part)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)[:8])
 }

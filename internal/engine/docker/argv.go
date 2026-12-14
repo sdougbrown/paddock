@@ -9,6 +9,9 @@ import (
 
 type runSpec = runstage.ContainerArgv
 
+// RunArgv builds a command for a standard docker host reached over SSH.
+func RunArgv(s runstage.ContainerArgv) []string { return (&Engine{}).runArgv(s) }
+
 func (e *Engine) execArgv(name string, tty bool, env, args []string) []string {
 	return runstage.ExecArgv([]string{e.bin()}, name, tty, env, args)
 }

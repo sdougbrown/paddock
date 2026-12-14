@@ -77,7 +77,7 @@ wait = "60s"  # 0 to fail immediately if the pool is busy
 workdir_root = "/tmp/paddock-remote"
 ```
 
-Durations are passed in whole seconds. The VM needs the same tools as an SSH host and uses its own network (host policy only). No local CPU or memory limits, setup, verify, named workspaces or extra mounts. Boxery manages the lease's SSH key.
+Durations are passed in whole seconds. The VM needs Git, tar, a POSIX shell and the worker toolchain. It uses its own network (host policy only). No local CPU or memory limits, setup, verify, named workspaces or extra mounts. Boxery manages the lease's SSH key.
 
 Sync is one-way. Request `--export-patch changes.patch` or `--export out:./artifacts` before the VM resets on release. A shared instance leases one VM and syncs once. Each active worker renews the lease every third of its TTL. Idle instances do not renew: keep `idle_ttl` well below the lease TTL or leave it zero to release on last exit.
 
@@ -88,17 +88,18 @@ engine = "ssh"
 
 [remote]
 host = "user@builder" # required; an SSH config alias also works
+runtime = "auto"       # default: prefer docker, then podman; or pin either name
 port = 2222            # omitted or 0 uses the SSH default
 identity_file = "~/.ssh/build" # optional
 workdir_root = "/tmp/paddock-remote" # default; absolute remote path
 ssh_options = ["Compression=yes"] # optional OpenSSH -o values, without -o
 ```
 
-Use a trusted remote account with noninteractive SSH access, POSIX `sh`, `tar`, Git and the command's toolchain. SSH runs use the remote host network and cannot enforce resource limits. No `setup`, `--verify`, named workspaces or extra host mounts. Put only non-secret options in the profile; connection settings appear in plans and instance metadata.
+Use a trusted non-root Linux account with noninteractive SSH, `sh`, `tar`, Git and Docker or rootless Podman. The account must own `workdir_root` (0700). There is no host execution fallback. SSH supports container network policies (default `host`), CPU and memory limits, `[claude]` and fresh-run `--verify`. No `setup`, named workspaces or extra host mounts. Put only non-secret options in the profile; connection settings appear in plans and instance metadata.
 
 At a Git root with HEAD, paddock transfers HEAD history, tracked edits and non-ignored untracked files. Other directories transfer the whole tree. Each worker gets a private home. `--instance` reuses the remote checkout through `idle_ttl`; local snapshot changes require a different key or stopping the instance.
 
-On `plan` and `run`, `--export-patch FILE` selects the remote binary Git diff against HEAD (including initial tracked edits). Repeat `--export REL:DIR` to extract each selected workspace-relative path under a local directory, preserving `REL`. Use fresh destinations; existing files are not overwritten by `--export`. Without exports the local checkout is untouched.
+For both SSH and Boxery, `--export-branch NAME` imports commits since the snapshot into a **new** local branch, without checkout. No commits or an existing branch is an error. On `plan` and `run`, `--export-patch FILE` selects the remote binary Git diff against HEAD (including initial tracked edits). Repeat `--export REL:DIR` to extract each selected workspace-relative path under a local directory, preserving `REL`. Use fresh destinations; existing files are not overwritten by `--export`. Without exports the local checkout is untouched.
 
 ## Shared instances
 

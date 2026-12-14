@@ -13,16 +13,19 @@ import (
 
 func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merged) error {
 	if !config.IsRemoteEngine(p.Engine) {
-		if o.ExportPatch != "" || len(o.Exports) > 0 {
-			return fmt.Errorf("--export-patch and --export apply only to remote engines")
+		if o.ExportPatch != "" || o.ExportBranch != "" || len(o.Exports) > 0 {
+			return fmt.Errorf("--export-branch, --export-patch and --export apply only to remote engines")
 		}
 		return nil
 	}
 	if len(prof.Workspaces) > 0 || len(prof.Mounts.Readonly)+len(m.ContextRO) > 0 {
 		return fmt.Errorf("remote engines cannot use named workspaces, mounts.readonly or context.readonly")
 	}
-	if prof.Claude != nil {
-		return fmt.Errorf("remote engines do not support [claude]; use [botfiles] for portable remote config")
+	if o.ExportBranch != "" && !plan.ValidBranch(o.ExportBranch) {
+		return fmt.Errorf("invalid --export-branch name %q", o.ExportBranch)
+	}
+	if prof.Claude != nil && p.Engine == config.EngineBoxery {
+		return fmt.Errorf("boxery does not support [claude]; use [botfiles] for portable remote config")
 	}
 	if p.Phase == plan.PhaseSetup {
 		return fmt.Errorf("remote engines do not support setup")
@@ -39,6 +42,7 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 				return fmt.Errorf("instance.idle_ttl (%s) cannot exceed boxery.ttl (%ds)", prof.Instance.IdleTTL, p.Boxery.TTLSeconds)
 			}
 		}
+		p.Boxery.ExportBranch = o.ExportBranch
 		return resolveExports(o, &p.Boxery.ExportPatch, &p.Boxery.Exports)
 	}
 	c := prof.Remote
@@ -46,6 +50,7 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 		return fmt.Errorf("ssh requires [remote] host")
 	}
 	rp := &plan.RemotePlan{Host: c.Host, Port: c.Port, WorkdirRoot: c.WorkdirRoot, SSHOptions: c.SSHOptions}
+	rp.Runtime, rp.ExportBranch = cmp.Or(c.Runtime, "auto"), o.ExportBranch
 	if rp.WorkdirRoot == "" {
 		rp.WorkdirRoot = root
 	}

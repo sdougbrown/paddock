@@ -121,6 +121,7 @@ func ValidEngine(name string) bool {
 var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 
 type ProfileRemote struct {
+	Runtime      string   `toml:"runtime"`
 	Host         string   `toml:"host"`
 	Port         int      `toml:"port"`
 	IdentityFile string   `toml:"identity_file"`
@@ -155,6 +156,11 @@ func (p *Profile) validate() error {
 		}
 	}
 	if r := p.Remote; r != nil {
+		switch r.Runtime {
+		case "", "auto", EngineDocker, EnginePodman:
+		default:
+			return fmt.Errorf("remote.runtime must be auto, docker or podman")
+		}
 		if r.Host == "" || strings.HasPrefix(r.Host, "-") || strings.IndexFunc(r.Host, invalid) >= 0 {
 			return fmt.Errorf("[remote] host is required and must not start with - or contain whitespace")
 		}
@@ -269,10 +275,10 @@ func validateSetNames(key string, names []string) error {
 // allowlist and on limits. The config layer and the engine's own Run both
 // call it, covering plans built outside resolve.
 func CheckEngineCapabilities(engine, policy string, limits Limits) error {
-	if IsRemoteEngine(engine) && policy != "" && policy != initcfg.PolicyHost {
+	if engine == EngineBoxery && policy != "" && policy != initcfg.PolicyHost {
 		return fmt.Errorf("%s supports only network.policy = host", engine)
 	}
-	if engine != EngineBwrap && !IsRemoteEngine(engine) {
+	if engine != EngineBwrap && engine != EngineBoxery {
 		return nil
 	}
 	if policy == initcfg.PolicyAllowlist {

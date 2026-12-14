@@ -19,6 +19,7 @@ type Meta struct {
 	RemoteTarget string     `json:"remote_target,omitempty"`
 	RemoteLease  string     `json:"remote_lease,omitempty"`
 	SyncDigest   string     `json:"sync_digest,omitempty"`
+	BaseSHA      string     `json:"base_sha,omitempty"`
 	Key          string     `json:"key"`
 	Engine       string     `json:"engine"`
 	Profile      string     `json:"profile"`

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,8 +77,8 @@ func TestGitSyncAndExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, ws+"/ignored/file", "other")
-	s2, _, err := ComputeSnapshot(ws)
-	if err != nil || s2.Digest != s.Digest {
+	s2, err := ComputeSnapshot(ws)
+	if err != nil || s2.Info.Digest != s.Digest {
 		t.Fatal("ignored file changed digest", err)
 	}
 	dest := t.TempDir()
@@ -136,8 +137,22 @@ func TestReadOnlyWorker(t *testing.T) {
 	p.Argv = []string{"sh", "-c", "trap '' TERM; echo ready; exec sleep 60"}
 	o.Stdout = onReady(cancel)
 	o.CancelGrace = 50 * time.Millisecond
+	o.StopGrace = time.Second
 	if _, err = RunWorker(cancelCtx, tr, p, base, "two", o); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+	// SIGINT keeps its own signal name instead of collapsing into SIGTERM.
+	sigs := make(chan os.Signal, 1)
+	o.Signals = sigs
+	p.Argv = []string{"sh", "-c", "trap 'exit 130' INT; trap 'exit 143' TERM; echo ready; while true; do sleep .05; done"}
+	o.Stdout = onReady(func() {
+		select {
+		case sigs <- syscall.SIGINT:
+		default:
+		}
+	})
+	if code, err := RunWorker(ctx, tr, p, base, "three", o); err != nil || code != 130 {
+		t.Fatalf("SIGINT worker = code %d err %v; want 130 nil", code, err)
 	}
 }
 

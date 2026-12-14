@@ -20,6 +20,10 @@ type SnapshotInfo struct {
 	Git                                     bool
 	HeadSHA, PatchSHA, UntrackedSHA, Digest string
 }
+type Snapshot struct {
+	Info    SnapshotInfo
+	payload *snapshotPayload
+}
 type snapshotPayload struct {
 	files []string
 	patch []byte
@@ -29,8 +33,12 @@ func git(ctx context.Context, ws string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", ws}, args...)...)
 	return cmd.Output()
 }
-func ComputeSnapshot(ws string) (SnapshotInfo, *snapshotPayload, error) {
-	return snapshot(context.Background(), ws)
+func ComputeSnapshot(ws string) (*Snapshot, error) {
+	s, p, err := snapshot(context.Background(), ws)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Info: s, payload: p}, nil
 }
 func snapshot(ctx context.Context, ws string) (s SnapshotInfo, p *snapshotPayload, err error) {
 	ws, err = filepath.Abs(ws)
@@ -143,14 +151,19 @@ func pack(ctx context.Context, w io.Writer, dir string, names []string) error {
 	}
 	return tw.Close()
 }
-func sendTar(ctx context.Context, tr Transport, c Command, dir string, names []string) error {
+func sendTarHashed(ctx context.Context, tr Transport, c Command, dir string, names []string) (string, error) {
 	rd, wr := io.Pipe()
+	h := sha256.New()
 	done := make(chan error, 1)
-	go func() { err := pack(ctx, wr, dir, names); wr.CloseWithError(err); done <- err }()
+	go func() {
+		err := pack(ctx, io.MultiWriter(wr, h), dir, names)
+		wr.CloseWithError(err)
+		done <- err
+	}()
 	c.Stdin = rd
 	err := checked(ctx, tr, c)
 	rd.Close()
-	return errors.Join(err, <-done)
+	return fmt.Sprintf("%x", h.Sum(nil)), errors.Join(err, <-done)
 }
 
 const checkout = `set -eu
@@ -172,40 +185,74 @@ else
 fi
 if [ "$3" = false ]; then chmod -R a-w ws; fi`
 
+func sendTar(ctx context.Context, tr Transport, c Command, dir string, names []string) error {
+	_, err := sendTarHashed(ctx, tr, c, dir, names)
+	return err
+}
+
 func SyncCheckout(ctx context.Context, tr Transport, ws, base string, writable bool) (SnapshotInfo, error) {
 	s, p, err := snapshot(ctx, ws)
 	if err != nil {
 		return s, err
 	}
+	err = SyncSnapshot(ctx, tr, ws, base, writable, &Snapshot{Info: s, payload: p})
+	return s, err
+}
+
+// SyncSnapshot streams a precomputed workspace snapshot to base without
+// recomputing git diff or rescanning untracked files, while still detecting
+// concurrent workspace edits during packing.
+func SyncSnapshot(ctx context.Context, tr Transport, ws, base string, writable bool, snap *Snapshot) error {
+	if snap == nil || snap.payload == nil {
+		return errors.New("nil workspace snapshot")
+	}
+	s, p := snap.Info, snap.payload
 	dir, names := ws, p.files
 	if s.Git {
+		var err error
 		dir, err = os.MkdirTemp("", "paddock-sync-")
 		if err != nil {
-			return s, err
+			return err
 		}
 		defer os.RemoveAll(dir)
+		if head, err := git(ctx, ws, "rev-parse", "--verify", "HEAD"); err != nil {
+			return fmt.Errorf("git HEAD: %w", err)
+		} else if strings.TrimSpace(string(head)) != s.HeadSHA {
+			return errors.New("workspace changed during sync")
+		}
 		if _, err = git(ctx, ws, "bundle", "create", filepath.Join(dir, "repo.bundle"), "HEAD"); err != nil {
-			return s, fmt.Errorf("git bundle: %w", err)
+			return fmt.Errorf("git bundle: %w", err)
 		}
 		names = []string{"repo.bundle"}
 		if len(p.patch) > 0 {
 			if err = os.WriteFile(filepath.Join(dir, "worktree.patch"), p.patch, 0600); err != nil {
-				return s, err
+				return err
 			}
 			names = append(names, "worktree.patch")
 		}
 		if len(p.files) > 0 {
 			f, err := os.Create(filepath.Join(dir, "untracked.tar"))
 			if err != nil {
-				return s, err
+				return err
 			}
-			err = pack(ctx, f, ws, p.files)
+			h := sha256.New()
+			err = pack(ctx, io.MultiWriter(f, h), ws, p.files)
 			if err = errors.Join(err, f.Close()); err != nil {
-				return s, err
+				return err
+			}
+			if fmt.Sprintf("%x", h.Sum(nil)) != s.UntrackedSHA {
+				return errors.New("workspace changed during sync")
 			}
 			names = append(names, "untracked.tar")
 		}
+		return sendTar(ctx, tr, Command{Script: checkout, Args: []string{base, s.HeadSHA, fmt.Sprint(writable)}}, dir, names)
 	}
-	err = sendTar(ctx, tr, Command{Script: checkout, Args: []string{base, s.HeadSHA, fmt.Sprint(writable)}}, dir, names)
-	return s, err
+	sum, err := sendTarHashed(ctx, tr, Command{Script: checkout, Args: []string{base, "", fmt.Sprint(writable)}}, dir, names)
+	if err != nil {
+		return err
+	}
+	if sum != s.UntrackedSHA {
+		return errors.New("workspace changed during sync")
+	}
+	return nil
 }

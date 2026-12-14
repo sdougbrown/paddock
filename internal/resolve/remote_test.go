@@ -38,6 +38,7 @@ func TestRemoteResolution(t *testing.T) {
 		{"", "ssh", "a:b", "[remote] host"},
 		{body + "[workspaces.other]\npath='/a'", "ssh", "a:b", "workspaces"},
 		{body + "[mounts]\nreadonly=['/a']", "ssh", "a:b", "mounts.readonly"},
+		{body + "[claude]\n", "ssh", "a:b", "[claude]"},
 		{body + "[workspace]\nmode='rw'\nreadonly=['sub']", "ssh", "a:b", "workspace.readonly"},
 		{body, "ssh", "a/../b:c", "--export"},
 		{body, "bwrap", "a:b", "only to remote"},

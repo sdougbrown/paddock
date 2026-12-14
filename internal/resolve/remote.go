@@ -23,6 +23,9 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 	if len(prof.Workspaces) > 0 || len(prof.Mounts.Readonly)+len(m.ContextRO) > 0 {
 		return fmt.Errorf("remote engines cannot use named workspaces, mounts.readonly or context.readonly")
 	}
+	if prof.Claude != nil {
+		return fmt.Errorf("remote engines do not support [claude]; use [botfiles] for portable remote config")
+	}
 	if p.Phase == plan.PhaseSetup {
 		return fmt.Errorf("remote engines do not support setup")
 	}

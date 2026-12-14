@@ -22,7 +22,9 @@ type WorkerOptions struct {
 	Stdin                  *os.File
 	Stdout, Stderr         io.Writer
 	Getenv                 func(string) string
+	Debugf                 func(string, ...any)
 	CancelGrace, StopGrace time.Duration
+	Signals                <-chan os.Signal // optional test override for OS signals
 }
 
 func stageHome(ctx context.Context, tr Transport, p *plan.Plan, dir string, getenv func(string) string) ([]string, error) {
@@ -91,8 +93,13 @@ func RunWorker(ctx context.Context, tr Transport, p *plan.Plan, base, id string,
 	if err != nil || !filepath.IsLocal(rel) || !filepath.IsLocal(id) || id == "." || path.Base(id) != id || len(p.Argv) == 0 {
 		return 1, fmt.Errorf("invalid remote worker, workdir or command")
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
+	sigs := o.Signals
+	if sigs == nil {
+		ch := make(chan os.Signal, 4)
+		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+		defer signal.Stop(ch)
+		sigs = ch
+	}
 	dir := path.Join(base, "workers", id)
 	defer func() {
 		clean, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -133,8 +140,15 @@ func RunWorker(ctx context.Context, tr Transport, p *plan.Plan, base, id string,
 		c.Stdin = o.Stdin
 		c.TTY = runstage.IsTTY(o.Stdin)
 	}
-	return supervise(ctx, tr, c, dir, o)
+	return supervise(ctx, tr, c, dir, id, sigs, o)
 }
+
+// deliverSignal sends sig to the worker's remote process group once its PID
+// file exists; exiting 1 while booting lets runstage.Supervisor queue and retry.
+const deliverSignal = `[ -f "$1/pid" ] || exit 1
+read -r pid < "$1/pid" || exit 1
+case "$pid" in ''|0*|1|*[!0-9]*) exit 1;; esac
+kill "-$2" "-$pid" 2>/dev/null || kill "-$2" "$pid" 2>/dev/null || true`
 
 const signalWorker = `[ -d "$1" ] || exit 0
 : > "$1/cancel"
@@ -150,7 +164,7 @@ func StopWorkers(ctx context.Context, tr Transport, base string) error {
  done`, Args: []string{base}})
 }
 
-func supervise(ctx context.Context, tr Transport, c Command, dir string, o WorkerOptions) (int, error) {
+func supervise(ctx context.Context, tr Transport, c Command, dir, id string, sigs <-chan os.Signal, o WorkerOptions) (int, error) {
 	if o.CancelGrace <= 0 {
 		o.CancelGrace = 3 * time.Second
 	}
@@ -163,26 +177,45 @@ func supervise(ctx context.Context, tr Transport, c Command, dir string, o Worke
 	var err error
 	done := make(chan struct{})
 	go func() { defer close(done); code, err = tr.Run(session, c) }()
-	select {
-	case <-done:
-		return code, err
-	case <-ctx.Done():
+	send := func(script, sig string) bool {
+		timeout, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		return checked(timeout, tr, Command{Script: script, Args: []string{dir, sig}}) == nil
 	}
-	for _, sig := range []string{"TERM", "KILL"} {
-		timeout, stop := context.WithTimeout(context.Background(), o.StopGrace)
-		_ = checked(timeout, tr, Command{Script: signalWorker, Args: []string{dir, sig}})
-		stop()
-		grace := o.CancelGrace
-		if sig == "KILL" {
-			grace = o.StopGrace
-		}
-		select {
-		case <-done:
-			return code, ctx.Err()
-		case <-time.After(grace):
-		}
-	}
-	cancel()
+	stopGraceSecs := int(o.StopGrace / time.Second)
+	sup := runstage.NewSupervisor(runstage.SupervisorConfig{
+		CancelGrace: o.CancelGrace,
+		StopGrace:   stopGraceSecs,
+		Debugf:      o.Debugf,
+		Send: func(_ string, sig os.Signal) bool {
+			name, ok := runstage.SignalName(sig)
+			return ok && send(deliverSignal, name)
+		},
+		Stop: func(_ string, grace int) error {
+			send(signalWorker, "TERM")
+			if grace > 0 {
+				select {
+				case <-done:
+					return nil
+				case <-time.After(time.Duration(grace) * time.Second):
+				}
+			}
+			send(signalWorker, "KILL")
+			select {
+			case <-done:
+				return nil
+			case <-time.After(o.StopGrace):
+			}
+			cancel()
+			return nil
+		},
+	})
+	joined := make(chan struct{})
+	go func() { defer close(joined); sup.ForwardSignals(ctx, id, sigs, done) }()
 	<-done
-	return code, ctx.Err()
+	<-joined
+	if err == nil && ctx.Err() != nil {
+		return code, ctx.Err()
+	}
+	return code, err
 }

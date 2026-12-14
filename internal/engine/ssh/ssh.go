@@ -87,7 +87,7 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 		defer func() { err = errors.Join(err, lease.Release(ops)) }()
 		base = lease.Meta.RemoteDir
 	}
-	code, err = remote.RunWorker(ctx, tr, p, base, name, remote.WorkerOptions{Stdin: e.Stdin, Stdout: e.Stdout, Stderr: e.Stderr, Getenv: e.Getenv, CancelGrace: e.cancelGrace, StopGrace: e.stopGrace})
+	code, err = remote.RunWorker(ctx, tr, p, base, name, remote.WorkerOptions{Stdin: e.Stdin, Stdout: e.Stdout, Stderr: e.Stderr, Getenv: e.Getenv, Debugf: e.debugf, CancelGrace: e.cancelGrace, StopGrace: e.stopGrace})
 	if err != nil {
 		return code, err
 	}
@@ -117,19 +117,15 @@ func (e Engine) acquire(ctx context.Context, p *plan.Plan, tr remote.Transport, 
 		}
 		e.StateRoot = resolve.StateRoot(e.Home)
 	}
-	snap, _, err := remote.ComputeSnapshot(p.Workspace)
+	snap, err := remote.ComputeSnapshot(p.Workspace)
 	if err != nil {
 		return nil, ops, err
 	}
 	ops.Start = func(_ string, m *instance.Meta) error {
 		m.RemoteDir = path.Join(p.Remote.WorkdirRoot, "inst-"+name)
 		m.RemoteTarget = tr.Target()
-		m.SyncDigest = snap.Digest
-		synced, err := remote.SyncCheckout(ctx, tr, p.Workspace, m.RemoteDir, spec.Writable)
-		if err == nil && synced.Digest != snap.Digest {
-			err = errors.New("workspace changed during sync")
-		}
-		if err != nil {
+		m.SyncDigest = snap.Info.Digest
+		if err := remote.SyncSnapshot(ctx, tr, p.Workspace, m.RemoteDir, spec.Writable, snap); err != nil {
 			return errors.Join(err, cleanup(tr, m.RemoteDir))
 		}
 		return nil
@@ -155,7 +151,7 @@ func (e Engine) acquire(ctx context.Context, p *plan.Plan, tr remote.Transport, 
 	if err != nil {
 		return nil, ops, err
 	}
-	if !lease.Created && lease.Meta.SyncDigest != "" && lease.Meta.SyncDigest != snap.Digest {
+	if !lease.Created && lease.Meta.SyncDigest != "" && lease.Meta.SyncDigest != snap.Info.Digest {
 		drift := &instance.IncompatibleError{Key: ip.Key, Diffs: []string{"workspace snapshot changed (refusing to resync beneath active readers)"}}
 		return nil, ops, errors.Join(drift, lease.Release(ops))
 	}

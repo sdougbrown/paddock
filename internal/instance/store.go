@@ -15,18 +15,22 @@ import (
 )
 
 type Meta struct {
-	Key         string     `json:"key"`
-	Engine      string     `json:"engine"`
-	Profile     string     `json:"profile"`
-	Workspace   string     `json:"workspace"`
-	Writable    bool       `json:"writable"`
-	Spec        Spec       `json:"spec"`
-	Fingerprint string     `json:"fingerprint"`
-	Container   string     `json:"container,omitempty"`
-	IdleTTL     string     `json:"idle_ttl,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	IdleSince   *time.Time `json:"idle_since,omitempty"`
-	IdleGen     uint64     `json:"idle_gen,omitempty"`
+	RemoteDir    string     `json:"remote_dir,omitempty"`
+	RemoteTarget string     `json:"remote_target,omitempty"`
+	RemoteLease  string     `json:"remote_lease,omitempty"`
+	SyncDigest   string     `json:"sync_digest,omitempty"`
+	Key          string     `json:"key"`
+	Engine       string     `json:"engine"`
+	Profile      string     `json:"profile"`
+	Workspace    string     `json:"workspace"`
+	Writable     bool       `json:"writable"`
+	Spec         Spec       `json:"spec"`
+	Fingerprint  string     `json:"fingerprint"`
+	Container    string     `json:"container,omitempty"`
+	IdleTTL      string     `json:"idle_ttl,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	IdleSince    *time.Time `json:"idle_since,omitempty"`
+	IdleGen      uint64     `json:"idle_gen,omitempty"`
 }
 
 type Status struct {

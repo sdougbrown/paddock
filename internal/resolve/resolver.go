@@ -18,14 +18,16 @@ import (
 
 // Options selects what to resolve.
 type Options struct {
-	Instance  string
-	Profile   string
-	Adapter   string // overrides the profile's Botfiles adapter
-	Spec      string // explicit spec ref; empty selects automatically
-	Workspace string // empty means the current directory
-	Phase     string // empty means plan.PhaseRun
-	Engine    string // explicit --engine override; empty defers to the profile and PADDOCK_ENGINE
-	Argv      []string
+	ExportPatch string
+	Exports     []string
+	Instance    string
+	Profile     string
+	Adapter     string // overrides the profile's Botfiles adapter
+	Spec        string // explicit spec ref; empty selects automatically
+	Workspace   string // empty means the current directory
+	Phase       string // empty means plan.PhaseRun
+	Engine      string // explicit --engine override; empty defers to the profile and PADDOCK_ENGINE
+	Argv        []string
 }
 
 // Resolver builds Plans from a config root.
@@ -107,6 +109,9 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	}
 
 	p := &plan.Plan{Profile: o.Profile, Spec: ref, Engine: engine, Phase: phase, Workspace: ws, Workdir: r.workdir(ws)}
+	if err := r.remote(p, prof, o, merged); err != nil {
+		return nil, err
+	}
 	proj := projectMerge{setup: merged.Setup}
 	if project != nil {
 		if proj, err = r.mergeProject(p, prof, merged, project); err != nil {
@@ -411,6 +416,9 @@ func (r *Resolver) mounts(prof *config.Profile, m *Merged, p *plan.Plan, extraRe
 	if len(extraReadonly) > 0 {
 		primary.Readonly = append(append([]string(nil), primary.Readonly...), extraReadonly...)
 	}
+	if config.IsRemoteEngine(p.Engine) && primary.Mode == "rw" && len(primary.Readonly) > 0 {
+		return nil, fmt.Errorf("remote engines cannot enforce workspace.readonly subpaths in a writable checkout")
+	}
 	mounts, err := workspaceMounts(ws, "", primary)
 	if err != nil {
 		return nil, err
@@ -595,6 +603,9 @@ func (r *Resolver) env(prof *config.Profile, m *Merged, phase string, projectEnv
 
 func network(prof *config.Profile, m *Merged, phase string) (plan.Network, error) {
 	policy := prof.Network.Policy
+	if policy == "" && config.IsRemoteEngine(prof.Engine) {
+		policy = initcfg.PolicyHost
+	}
 	if policy == "" {
 		policy = initcfg.PolicyNone
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 	"github.com/sdougbrown/paddock/internal/config"
+	"github.com/sdougbrown/paddock/internal/engine/ssh"
 	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/resolve"
 )
@@ -46,6 +47,9 @@ func newInstanceCmd() *clicontract.Command {
 func stopReapedInstance(m instance.Meta) error { return stopWorkers(m, nil) }
 
 func stopWorkers(m instance.Meta, pids []int) error {
+	if m.Engine == config.EngineSSH {
+		return ssh.StopRemoteInstance(m)
+	}
 	if m.Container != "" && m.Engine != config.EngineBwrap {
 		e, err := newEngine(m.Engine)
 		if err != nil {

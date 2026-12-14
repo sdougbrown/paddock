@@ -41,7 +41,7 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 
 | Key | Type and default | Validation and effect |
 | --- | --- | --- |
-| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"docker"`, `"bwrap"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
+| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"docker"`, `"bwrap"`, `"ssh"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
 | `default_spec` | string; empty | Valid spec reference. Used only after origin selection fails. |
 | `workspace.mode` | string; `"ro"` | `"ro"` or `"rw"`. Mounts the workspace at the same path in the guest, read-only or read-write in both phases. Setup requires `"rw"`. |
 | `workspace.readonly` | array of strings; `[]` | Relative paths inside the workspace. Each must resolve to an existing directory inside it, including after symlink resolution. Mounts each at its host path read-only, even when the workspace is writable. |
@@ -49,7 +49,7 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 | `workspaces.<name>.mode` | string; `"ro"` | `"ro"` or `"rw"`, independent of the primary workspace. |
 | `workspaces.<name>.readonly` | array of strings; `[]` | Same rules as `workspace.readonly`, relative to this named root. |
 | `mounts.readonly` | array of strings; `[]` | Absolute host paths or `~/` paths. Mounts each read-only at the same guest path. A path cannot equal or contain any mounted workspace. |
-| `network.policy` | string; `"none"` | `"allowlist"`, `"none"`, or `"host"`; see below. |
+| `network.policy` | string; `"none"` (`"host"` for SSH) | `"allowlist"`, `"none"`, or `"host"`; see below. |
 | `network.run` | array of strings; `[]` | Names of spec egress sets for the run phase. With `allowlist`, at least one set and at least one resulting host are required. |
 | `network.setup` | array of strings; `[]` | Names of spec egress sets for setup, subject to the same allowlist requirements. |
 | `env.<NAME>` | string; absent | Literal, `file:<absolute-or-~/path>`, or `env:<host-variable>`. See [Environment](#environment). |
@@ -62,6 +62,25 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 | `botfiles.adapter` | string; empty | Optional name under `harnesses/`. Override it with `paddock plan --adapter` or `paddock run --adapter`. |
 
 Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt/paddock`, `/run/paddock`, `/run/paddock-secrets`, or `/run/paddock-log`. The engine also reserves its transcript and managed user-settings mount paths. Do not assume a read-only mount makes other mounts read-only.
+
+## SSH runs
+
+```toml
+engine = "ssh"
+
+[remote]
+host = "user@builder" # required; an SSH config alias also works
+port = 2222            # omitted or 0 uses the SSH default
+identity_file = "~/.ssh/build" # optional
+workdir_root = "/tmp/paddock-remote" # default; absolute remote path
+ssh_options = ["Compression=yes"] # optional OpenSSH -o values, without -o
+```
+
+Use a trusted remote account with noninteractive SSH access, POSIX `sh`, `tar`, Git and the command's toolchain. SSH runs use the remote host network and cannot enforce resource limits. No `setup`, `--verify`, named workspaces or extra host mounts. Put only non-secret options in the profile; connection settings appear in plans and instance metadata.
+
+At a Git root with HEAD, paddock transfers HEAD history, tracked edits and non-ignored untracked files. Other directories transfer the whole tree. Each worker gets a private home. `--instance` reuses the remote checkout through `idle_ttl`; local snapshot changes require a different key or stopping the instance.
+
+On `plan` and `run`, `--export-patch FILE` selects the remote binary Git diff against HEAD (including initial tracked edits). Repeat `--export REL:DIR` to extract each selected workspace-relative path under a local directory, preserving `REL`. Use fresh destinations; existing files are not overwritten by `--export`. Without exports the local checkout is untouched.
 
 ## Shared instances
 

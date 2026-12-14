@@ -73,6 +73,21 @@ func TestInstanceConfig(t *testing.T) {
 	}
 }
 
+func TestRemoteProfile(t *testing.T) {
+	load := func(body string) (*Profile, error) {
+		return writeRoot(t, map[string]string{"profiles/p.toml": "engine='ssh'\n[remote]\n" + body}).LoadProfile("p")
+	}
+	p, err := load("host='user@host'\nport=2222\nssh_options=['Compression=yes']")
+	if err != nil || p.Remote.Port != 2222 {
+		t.Fatal(p, err)
+	}
+	for _, s := range []string{"", "host='-o'", "host='two words'", "host='a'\nport=65536", "host='a'\nworkdir_root='/a/../b'", "host='a'\nworkdir_root='a'", "host='a'\nssh_options=['-F']", "host='a'\n[network]\npolicy='none'", "host='a'\n[network]\npolicy='allowlist'", "host='a'\n[limits]\ncpus=1", "host='a'\n[limits]\nmemory='1G'"} {
+		if _, err := load(s); err == nil {
+			t.Errorf("accepted %s", s)
+		}
+	}
+}
+
 func TestLoadProfile(t *testing.T) {
 	const ok = `engine = "apple-container"
 [workspace]

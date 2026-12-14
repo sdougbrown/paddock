@@ -50,7 +50,7 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 			return out, err
 		}
 	}
-	if c.Mise == "" && len(c.Tools) == 0 {
+	if config.IsRemoteEngine(p.Engine) || c.Mise == "" && len(c.Tools) == 0 {
 		return out, nil
 	}
 	data := c.MiseTOML

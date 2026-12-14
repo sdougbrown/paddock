@@ -1,5 +1,9 @@
 # Security
 
+## SSH trust boundary
+
+`engine = "ssh"` is remote execution, not sandbox isolation. Use a dedicated, trusted account and a workdir root protected from other users. Workers have that account's filesystem and network privileges. Separate homes and read-only checkout modes prevent accidental writes, not attacks by the same uid. The host receives Git history, local edits, non-ignored untracked files (the entire tree outside a Git root with HEAD), staged home files and selected credentials. A disconnect or force-kill can leave remote processes and data behind. Treat exports as untrusted, choose a separate local destination, and review patches before applying them. Only the operator should control SSH options, which may execute local commands.
+
 ## Threat model
 
 paddock runs one command, typically a coding agent, in a sandbox — an Apple `container` VM, a podman

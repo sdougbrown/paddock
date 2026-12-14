@@ -5,6 +5,8 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sdougbrown/paddock/internal/initcfg"
@@ -18,6 +20,7 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
+	Remote    *RemotePlan   `json:"remote,omitempty"`
 	Instance  *InstancePlan `json:"instance,omitempty"`
 	Project   *ProjectPlan  `json:"project,omitempty"`
 	Tools     *ToolsPlan    `json:"tools,omitempty"`
@@ -39,6 +42,24 @@ type Plan struct {
 	Argv      []string      `json:"argv"`
 }
 
+type ExportSpec struct {
+	RemoteRel string `json:"remote_rel"`
+	LocalPath string `json:"local_path"`
+}
+
+func ValidExportPath(s string) bool {
+	return filepath.IsLocal(s) && filepath.Clean(s) != "." && !slices.Contains(strings.Split(s, "/"), "..") && !strings.ContainsRune(s, 0)
+}
+
+type RemotePlan struct {
+	Host         string       `json:"host"`
+	Port         int          `json:"port,omitempty"`
+	IdentityFile string       `json:"identity_file,omitempty"`
+	WorkdirRoot  string       `json:"workdir_root"`
+	SSHOptions   []string     `json:"ssh_options,omitempty"`
+	ExportPatch  string       `json:"export_patch,omitempty"`
+	Exports      []ExportSpec `json:"exports,omitempty"`
+}
 type InstancePlan struct {
 	Key              string `json:"key"`
 	AllowSharedWrite bool   `json:"allow_shared_write,omitempty"`

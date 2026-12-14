@@ -36,6 +36,15 @@ type SSHTransport struct {
 
 func (t SSHTransport) Target() string { return t.Remote.Host }
 func shellQuote(s string) string      { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func ShellCommand(script string, args []string) string {
+	script = "sh -c " + shellQuote(script) + " paddock"
+	for _, a := range args {
+		script += " " + shellQuote(a)
+	}
+	return script
+}
+
 func (t SSHTransport) Run(ctx context.Context, c Command) (int, error) {
 	r := t.Remote
 	if r.Host == "" || strings.HasPrefix(r.Host, "-") {
@@ -56,10 +65,7 @@ func (t SSHTransport) Run(ctx context.Context, c Command) (int, error) {
 	for _, o := range r.SSHOptions {
 		args = append(args, "-o", o)
 	}
-	script := "sh -c " + shellQuote(c.Script) + " paddock"
-	for _, a := range c.Args {
-		script += " " + shellQuote(a)
-	}
+	script := ShellCommand(c.Script, c.Args)
 	bin := t.Bin
 	if bin == "" {
 		bin = "ssh"

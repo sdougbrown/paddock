@@ -306,6 +306,29 @@ func TestValidEngine(t *testing.T) {
 	}
 }
 
+func TestBoxeryProfile(t *testing.T) {
+	load := func(body string) error {
+		r := writeRoot(t, map[string]string{"profiles/p.toml": "engine='boxery'\n" + body})
+		_, err := r.LoadProfile("p")
+		return err
+	}
+	for _, body := range []string{"", "[boxery]\nttl='1m'\nwait='0'", "[boxery]\nhost='pool'\nttl='8h'\nwait='15s'\nworkdir_root='/work'"} {
+		if err := load(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, body := range []string{"ttl='59s'", "ttl='9h'", "wait='-1s'", "host='-bad'", "host='two words'", "workdir_root='/a/../b'", "workdir_root='relative'", "workdir_root='/a:b'", "workdir_root='/a b'"} {
+		if load("[boxery]\n"+body) == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+	for _, body := range []string{"network.policy='none'", "limits.cpus=1", "limits.memory='1G'"} {
+		if load(body) == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+}
+
 func TestRootPath(t *testing.T) {
 	r := Root{Dir: "/cfg"}
 	if got, err := r.Path("images/a/Dockerfile"); err != nil || got != filepath.FromSlash("/cfg/images/a/Dockerfile") {

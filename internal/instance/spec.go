@@ -21,6 +21,8 @@ type MountSpec struct {
 // Spec is the persisted compatibility boundary. Worker inputs, including
 // environment sources and seed files, stay out of it.
 type Spec struct {
+	BoxeryHost          string            `json:"boxery_host,omitempty"`
+	BoxeryWorkdirRoot   string            `json:"boxery_workdir_root,omitempty"`
 	RemoteHost          string            `json:"remote_host,omitempty"`
 	RemoteWorkdirRoot   string            `json:"remote_workdir_root,omitempty"`
 	RemotePort          int               `json:"remote_port,omitempty"`
@@ -63,6 +65,9 @@ func SpecFromPlan(p *plan.Plan) Spec {
 		return -1
 	})
 	slices.Sort(s.NetworkHosts)
+	if b := p.Boxery; b != nil {
+		s.BoxeryHost, s.BoxeryWorkdirRoot = b.Host, b.WorkdirRoot
+	}
 	if r := p.Remote; r != nil {
 		s.RemoteHost = r.Host
 		s.RemoteWorkdirRoot = r.WorkdirRoot
@@ -86,6 +91,9 @@ func (s Spec) Fingerprint() string {
 
 func (s Spec) Diff(o Spec) []string {
 	var d []string
+	if s.BoxeryHost != o.BoxeryHost || s.BoxeryWorkdirRoot != o.BoxeryWorkdirRoot {
+		d = append(d, "boxery")
+	}
 	if s.RemoteHost != o.RemoteHost || s.RemoteWorkdirRoot != o.RemoteWorkdirRoot || s.RemotePort != o.RemotePort || s.RemoteIdentityFile != o.RemoteIdentityFile || !slices.Equal(s.RemoteSSHOptions, o.RemoteSSHOptions) {
 		d = append(d, "remote")
 	}

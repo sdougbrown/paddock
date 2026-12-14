@@ -16,7 +16,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/remote"
-	"github.com/sdougbrown/paddock/internal/resolve"
+
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -92,45 +92,15 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 		return code, err
 	}
 	ws := path.Join(base, "ws")
-	if dest := p.Remote.ExportPatch; dest != "" {
-		if err = remote.ExportPatch(ctx, tr, ws, dest); err != nil {
-			return 1, fmt.Errorf("export patch: %w", err)
-		}
-	}
-	for _, x := range p.Remote.Exports {
-		if err = remote.ExportPath(ctx, tr, ws, x.RemoteRel, x.LocalPath); err != nil {
-			return 1, fmt.Errorf("export %s: %w", x.RemoteRel, err)
-		}
+	if err = remote.RunExports(ctx, tr, ws, p.Remote.ExportPatch, p.Remote.Exports); err != nil {
+		return 1, err
 	}
 	return code, nil
 }
 
 func (e Engine) acquire(ctx context.Context, p *plan.Plan, tr remote.Transport, spec instance.Spec, name string) (*instance.Lease, instance.RuntimeOps, error) {
-	var ops instance.RuntimeOps
-	if e.StateRoot == "" {
-		if e.Home == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return nil, ops, err
-			}
-			e.Home = home
-		}
-		e.StateRoot = resolve.StateRoot(e.Home)
-	}
-	snap, err := remote.ComputeSnapshot(p.Workspace)
-	if err != nil {
-		return nil, ops, err
-	}
-	ops.Start = func(_ string, m *instance.Meta) error {
-		m.RemoteDir = path.Join(p.Remote.WorkdirRoot, "inst-"+name)
-		m.RemoteTarget = tr.Target()
-		m.SyncDigest = snap.Info.Digest
-		if err := remote.SyncSnapshot(ctx, tr, p.Workspace, m.RemoteDir, spec.Writable, snap); err != nil {
-			return errors.Join(err, cleanup(tr, m.RemoteDir))
-		}
-		return nil
-	}
-	ops.Stop = func(m instance.Meta) error {
+	o := remote.InstanceOptions{Home: e.Home, StateRoot: e.StateRoot, ReaperExe: e.ReaperExe, WorkdirRoot: p.Remote.WorkdirRoot, Start: func(*instance.Meta) (remote.Transport, error) { return tr, nil }}
+	o.Stop = func(m instance.Meta) error {
 		if m.Engine != config.EngineSSH {
 			return fmt.Errorf("not an ssh instance")
 		}
@@ -139,23 +109,7 @@ func (e Engine) acquire(ctx context.Context, p *plan.Plan, tr remote.Transport, 
 		}
 		return cleanup(tr, m.RemoteDir)
 	}
-	ops.OnIdle = func(m instance.Meta) error {
-		ttl, err := time.ParseDuration(m.IdleTTL)
-		if err != nil {
-			return err
-		}
-		return runstage.SpawnIdleReaper(e.ReaperExe, e.StateRoot, m.Key, m.IdleGen, ttl)
-	}
-	ip := p.Instance
-	lease, err := (instance.Store{StateRoot: e.StateRoot}).Acquire(ip.Key, spec, ip.IdleTTL, name, ops)
-	if err != nil {
-		return nil, ops, err
-	}
-	if !lease.Created && lease.Meta.SyncDigest != "" && lease.Meta.SyncDigest != snap.Info.Digest {
-		drift := &instance.IncompatibleError{Key: ip.Key, Diffs: []string{"workspace snapshot changed (refusing to resync beneath active readers)"}}
-		return nil, ops, errors.Join(drift, lease.Release(ops))
-	}
-	return lease, ops, nil
+	return remote.Acquire(ctx, p, spec, name, o)
 }
 
 func cleanup(tr remote.Transport, dir string) error {

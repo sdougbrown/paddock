@@ -53,7 +53,7 @@ func planFlagDecls(cmd *clicontract.Command) {
 		{Name: "profile", Kind: clicontract.String, Usage: "profile name (required)"},
 		{Name: "spec", Kind: clicontract.String, Usage: "spec ref (default: from git origin, else profile default_spec)"},
 		{Name: "workspace", Kind: clicontract.String, Usage: "workspace directory (default: current directory)"},
-		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, docker, bwrap, ssh)"},
+		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, docker, bwrap, ssh, boxery)"},
 	}...)
 }
 

@@ -1,9 +1,11 @@
 package resolve
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/plan"
@@ -16,10 +18,6 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 		}
 		return nil
 	}
-	c := prof.Remote
-	if c == nil || c.Host == "" {
-		return fmt.Errorf("ssh requires [remote] host")
-	}
 	if len(prof.Workspaces) > 0 || len(prof.Mounts.Readonly)+len(m.ContextRO) > 0 {
 		return fmt.Errorf("remote engines cannot use named workspaces, mounts.readonly or context.readonly")
 	}
@@ -29,9 +27,27 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 	if p.Phase == plan.PhaseSetup {
 		return fmt.Errorf("remote engines do not support setup")
 	}
+	const root = "/tmp/paddock-remote"
+	if p.Engine == config.EngineBoxery {
+		b := prof.Boxery
+		if b == nil {
+			b = &config.ProfileBoxery{}
+		}
+		p.Boxery = &plan.BoxeryPlan{Host: b.Host, WorkdirRoot: cmp.Or(b.WorkdirRoot, root), TTLSeconds: seconds(b.TTL, 1800), WaitSeconds: seconds(b.Wait, 60)}
+		if prof.Instance.IdleTTL != "" {
+			if idle, err := time.ParseDuration(prof.Instance.IdleTTL); err == nil && idle > time.Duration(p.Boxery.TTLSeconds)*time.Second {
+				return fmt.Errorf("instance.idle_ttl (%s) cannot exceed boxery.ttl (%ds)", prof.Instance.IdleTTL, p.Boxery.TTLSeconds)
+			}
+		}
+		return resolveExports(o, &p.Boxery.ExportPatch, &p.Boxery.Exports)
+	}
+	c := prof.Remote
+	if c == nil || c.Host == "" {
+		return fmt.Errorf("ssh requires [remote] host")
+	}
 	rp := &plan.RemotePlan{Host: c.Host, Port: c.Port, WorkdirRoot: c.WorkdirRoot, SSHOptions: c.SSHOptions}
 	if rp.WorkdirRoot == "" {
-		rp.WorkdirRoot = "/tmp/paddock-remote"
+		rp.WorkdirRoot = root
 	}
 	var err error
 	if c.IdentityFile != "" {
@@ -39,8 +55,22 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 			return err
 		}
 	}
+	p.Remote = rp
+	return resolveExports(o, &rp.ExportPatch, &rp.Exports)
+}
+
+func seconds(raw string, fallback int) int {
+	if raw == "" {
+		return fallback
+	}
+	d, _ := time.ParseDuration(raw) // validated by Profile
+	return int(d / time.Second)
+}
+
+func resolveExports(o Options, patch *string, exports *[]plan.ExportSpec) error {
+	var err error
 	if o.ExportPatch != "" {
-		if rp.ExportPatch, err = filepath.Abs(o.ExportPatch); err != nil {
+		if *patch, err = filepath.Abs(o.ExportPatch); err != nil {
 			return err
 		}
 	}
@@ -53,8 +83,7 @@ func (r *Resolver) remote(p *plan.Plan, prof *config.Profile, o Options, m *Merg
 		if err != nil {
 			return err
 		}
-		rp.Exports = append(rp.Exports, plan.ExportSpec{RemoteRel: filepath.Clean(rel), LocalPath: abs})
+		*exports = append(*exports, plan.ExportSpec{RemoteRel: filepath.Clean(rel), LocalPath: abs})
 	}
-	p.Remote = rp
 	return nil
 }

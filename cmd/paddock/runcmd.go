@@ -7,6 +7,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/engine/applecontainer"
+	"github.com/sdougbrown/paddock/internal/engine/boxery"
 	"github.com/sdougbrown/paddock/internal/engine/bwrap"
 	"github.com/sdougbrown/paddock/internal/engine/docker"
 	"github.com/sdougbrown/paddock/internal/engine/podman"
@@ -26,6 +27,8 @@ var newEngine = func(name string) (engine.Engine, error) {
 		}, nil
 	case config.EngineDocker:
 		return &docker.Engine{Debug: os.Getenv("PADDOCK_DEBUG") == "1"}, nil
+	case config.EngineBoxery:
+		return &boxery.Engine{Debug: os.Getenv("PADDOCK_DEBUG") == "1"}, nil
 	case config.EngineSSH:
 		return &ssh.Engine{Debug: os.Getenv("PADDOCK_DEBUG") == "1"}, nil
 	case config.EngineBwrap:

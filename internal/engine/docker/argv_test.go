@@ -64,9 +64,10 @@ func TestRunArgvGolden(t *testing.T) {
 				"--entrypoint", "/paddock-init", "paddock/base:1234", "claude", "-p"},
 		},
 	}
+	no := false
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := &Engine{}
+			e := &Engine{testPodman: &no}
 			got := e.runArgv(tt.spec)
 			if len(got) != len(tt.want) {
 				t.Fatalf("runArgv = %q; want %q", got, tt.want)
@@ -85,12 +86,46 @@ func TestRunArgvGolden(t *testing.T) {
 // --remote base flag, no user-namespace mode to select, and no SELinux
 // label opt-out, and passing any of them fails the run.
 func TestRunArgvOmitsPodmanOnlyFlags(t *testing.T) {
-	e := &Engine{}
+	no := false
+	e := &Engine{testPodman: &no}
 	got := strings.Join(e.runArgv(runSpec{Name: "paddock-abc", NetworkNone: true, Image: "paddock/base:1234", Entrypoint: "/paddock-init", Workdir: "/ws"}), " ")
 	for _, flag := range []string{"--remote", "--userns", "--user=", "--passwd", "label=disable", "sudo"} {
 		if strings.Contains(got, flag) {
 			t.Errorf("runArgv contains %q: %s", flag, got)
 		}
+	}
+}
+
+func TestRunArgvPodmanShimDetection(t *testing.T) {
+	spec := runSpec{Name: "paddock-abc", NetworkNone: true, Image: "paddock/base:1234", Entrypoint: "/paddock-init", Workdir: "/ws"}
+	for _, tc := range []struct {
+		name         string
+		version      string
+		rootless     string
+		wantLabel    bool
+		wantRootless bool
+	}{
+		{"real docker", "Docker version 29.1.3, build abc123", "", false, false},
+		{"rootless podman shim", "podman version 5.4.2", "true", true, true},
+		{"rootful podman shim", "podman version 5.4.2", "false", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "docker")
+			script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"" + tc.version + "\"; exit 0; fi\nif [ \"$1\" = \"info\" ]; then echo \"" + tc.rootless + "\"; exit 0; fi\nexit 1\n"
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			e := &Engine{Bin: bin}
+			got := strings.Join(e.runArgv(spec), " ")
+			if strings.Contains(got, "--security-opt label=disable") != tc.wantLabel {
+				t.Errorf("%s: label=disable mismatch (argv: %s)", tc.name, got)
+			}
+			for _, flag := range []string{"--userns=keep-id", "--user=0:0", "--passwd=false"} {
+				if strings.Contains(got, flag) != tc.wantRootless {
+					t.Errorf("%s: contains(%q) = %v, want %v (argv: %s)", tc.name, flag, !tc.wantRootless, tc.wantRootless, got)
+				}
+			}
+		})
 	}
 }
 

@@ -3,12 +3,14 @@ package docker
 
 import (
 	"context"
-	"github.com/sdougbrown/paddock/internal/engine"
 	"io"
 	"os"
 	"os/exec"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
@@ -17,6 +19,12 @@ import (
 // Runs work on any standard Docker host: the engine passes no user or
 // namespace flags, so Docker's own defaults apply, and paddock-init drops
 // privileges to the mapped agent account inside the container.
+//
+// A `docker` command that is a Podman shim (`exec /usr/bin/podman "$@"`) needs
+// Podman's rootless flags instead: on an SELinux host the bind mounts carry no
+// usable label, and only `keep-id` maps the agent's uid onto the invoking user.
+// The engine asks the CLI once whether it is Podman and builds its argv
+// accordingly.
 //
 // Cleanup after a crash of the paddock process (SIGKILL, power loss of the
 // parent) is done by a watchdog that Run starts by re-executing the running
@@ -48,6 +56,11 @@ type Engine struct {
 	secretsStartWait time.Duration   // how long the host waits for the container to run before it removes secrets.env anyway
 	testStartDelay   time.Duration   // pause between preparing the run and starting `docker run`
 	signalQueued     func(os.Signal) // called after forwardSignals queues a signal and tries the queue once
+	testPodman       *bool           // test hook: force the `docker` CLI to report Podman
+
+	podmanOnce     sync.Once
+	podman         bool
+	podmanRootless bool
 }
 
 func (e *Engine) getenv(k string) string {
@@ -86,6 +99,31 @@ func (e *Engine) defaults() error {
 		e.secretsStartWait = 2 * time.Minute
 	}
 	return nil
+}
+
+// podmanShim reports whether the `docker` CLI is a Podman shim, and whether
+// that Podman daemon is rootless, asking it once per Engine.
+func (e *Engine) podmanShim() (shim, rootless bool) {
+	if e.testPodman != nil {
+		return *e.testPodman, *e.testPodman
+	}
+	e.podmanOnce.Do(func() {
+		out, err := e.cliOutput(context.Background(), "--version")
+		e.podman = err == nil && strings.Contains(strings.ToLower(string(out)), "podman")
+		if !e.podman {
+			return
+		}
+		info, err := e.cliOutput(context.Background(), "info", "--format", "{{.Host.Security.Rootless}}")
+		if err == nil {
+			s := strings.TrimSpace(strings.ToLower(string(info)))
+			if s == "true" || s == "false" {
+				e.podmanRootless = s == "true"
+				return
+			}
+		}
+		e.podmanRootless = os.Geteuid() != 0
+	})
+	return e.podman, e.podmanRootless
 }
 
 func (e *Engine) bin() string {

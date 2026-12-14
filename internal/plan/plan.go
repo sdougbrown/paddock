@@ -105,10 +105,13 @@ type BotfilesPlan struct {
 
 type ProjectPlan struct {
 	Manifest string `json:"manifest"`
-	Digest   string `json:"digest"`
-	Trusted  bool   `json:"trusted"`
-	Policy   string `json:"-"`
-	Summary  string `json:"-"`
+	// Source is the manifest path relative to the workspace: paddock.toml or
+	// a devcontainer.json path.
+	Source  string `json:"source"`
+	Digest  string `json:"digest"`
+	Trusted bool   `json:"trusted"`
+	Policy  string `json:"-"`
+	Summary string `json:"-"`
 }
 
 type ToolsPlan struct {
@@ -122,10 +125,20 @@ type ToolsPlan struct {
 	NetworkError       error    `json:"-"`
 }
 
-// ImagePlan lists spec image layers, root first. The base image is implicit
-// layer 0, built from the embedded Dockerfile.
+// ImagePlan lists spec image layers, root first. Layer 0 is the embedded
+// paddock/base image, built on Base or on an image built from BaseBuild.
 type ImagePlan struct {
-	Layers []ImageLayer `json:"layers"`
+	Base      string       `json:"base,omitempty"`
+	BaseBuild *BaseBuild   `json:"base_build,omitempty"`
+	Layers    []ImageLayer `json:"layers"`
+}
+
+// BaseBuild is a project Dockerfile and its absolute build context. paddock
+// builds it to a content-addressed tag and uses that tag as the base of the
+// embedded paddock/base image.
+type BaseBuild struct {
+	Dockerfile string `json:"dockerfile"`
+	Context    string `json:"context"`
 }
 
 // ImageLayer holds absolute paths.

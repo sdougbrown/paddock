@@ -10,12 +10,16 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/filelock"
 )
 
-// Hash binds approval to the exact snapshot used for resolution.
+// Hash binds approval to the exact snapshot used for resolution: the manifest
+// bytes, the mise config and lock it references, and a workspace Dockerfile
+// and build context that produce the project's base image.
 func Hash(p *config.Project) (string, error) {
 	if p == nil || p.Manifest == nil {
 		return "", errors.New("project manifest bytes are required for hashing")
@@ -25,11 +29,69 @@ func Hash(p *config.Project) (string, error) {
 		fmt.Fprintf(h, "%d\n", len(part))
 		h.Write(part)
 	}
+	if b := p.Build; b != nil {
+		fmt.Fprintf(h, "build\n")
+		h.Write([]byte(b.Digest))
+	}
 	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
 }
 
+// Summary is the approval prompt's one-line description of what a project
+// manifest asks for. It names the manifest, then each non-empty section, so an
+// operator reads the settings rather than a Go map.
 func Summary(p *config.Project) string {
-	return fmt.Sprintf("paddock.toml: mise %q, tools %q, setup %q, env %q, readonly %q", p.Mise, p.Tools, p.Setup.Command, slices.Sorted(maps.Keys(p.Env)), p.Workspace.Readonly)
+	parts := []string{}
+	if p.Mise != "" {
+		parts = append(parts, "mise="+p.Mise)
+	}
+	if len(p.Tools) > 0 {
+		tools := make([]string, 0, len(p.Tools))
+		for _, name := range slices.Sorted(maps.Keys(p.Tools)) {
+			tools = append(tools, name+"="+p.Tools[name])
+		}
+		parts = append(parts, "tools=["+strings.Join(tools, ", ")+"]")
+	}
+	if b := p.Build; b != nil {
+		parts = append(parts, "image=["+b.Ref+" (context "+b.ContextRef+")]")
+	} else if p.BaseImage != "" {
+		parts = append(parts, "image="+p.BaseImage)
+	}
+	if len(p.Setup.Command) > 0 {
+		parts = append(parts, "setup="+command(p.Setup.Command))
+	}
+	if p.Setup.CacheDir != "" || p.Setup.CacheKey != "" {
+		cache := []string{}
+		if p.Setup.CacheDir != "" {
+			cache = append(cache, "dir="+p.Setup.CacheDir)
+		}
+		if p.Setup.CacheKey != "" {
+			cache = append(cache, "key="+p.Setup.CacheKey)
+		}
+		parts = append(parts, "cache=["+strings.Join(cache, ", ")+"]")
+	}
+	if len(p.Env) > 0 {
+		parts = append(parts, "env=["+strings.Join(slices.Sorted(maps.Keys(p.Env)), ", ")+"]")
+	}
+	if len(p.Workspace.Readonly) > 0 {
+		parts = append(parts, "readonly="+command(p.Workspace.Readonly))
+	}
+	if len(parts) == 0 {
+		return p.Source() + ": no settings"
+	}
+	return p.Source() + ": " + strings.Join(parts, ", ")
+}
+
+// command renders an argv or path list, quoting the entries that need it.
+func command(argv []string) string {
+	quoted := make([]string, len(argv))
+	for i, arg := range argv {
+		if arg == "" || strings.ContainsAny(arg, " \t\n\"'") {
+			quoted[i] = strconv.Quote(arg)
+			continue
+		}
+		quoted[i] = arg
+	}
+	return "[" + strings.Join(quoted, " ") + "]"
 }
 
 type Store struct{ StateRoot string }

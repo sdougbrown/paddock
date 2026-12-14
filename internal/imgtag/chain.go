@@ -34,11 +34,15 @@ func (o ChainOps) debugf(format string, a ...any) {
 
 // EnsureChain builds the base image and each plan layer that is not already
 // present, and returns the tag of the last layer. The base tag hashes the
-// base Dockerfile alone; each layer tag hashes its Dockerfile, its context
-// tree, and the parent tag. Once the chain is built or reused, Prune runs
-// with the chain.
+// base Dockerfile and the parent it builds on; each layer tag hashes its
+// Dockerfile, its context tree, and the parent tag. Once the chain is built
+// or reused, Prune runs with the chain.
 func EnsureChain(ctx context.Context, p *plan.Plan, ops ChainOps) (string, error) {
-	tag, err := ops.ensureEmbeddedImage(ctx, "paddock/base", images.BaseDockerfile, "")
+	parent, err := ops.ensureBaseParent(ctx, p.Image)
+	if err != nil {
+		return "", err
+	}
+	tag, err := ops.ensureEmbeddedImage(ctx, "paddock/base", images.BaseDockerfile, parent)
 	if err != nil {
 		return "", err
 	}
@@ -74,9 +78,9 @@ func EnsureChain(ctx context.Context, p *plan.Plan, ops ChainOps) (string, error
 			// Pruning operates per repository. Keep the two variants independent.
 			next = "paddock/claude/" + strings.TrimPrefix(next, "paddock/")
 		}
-		parent := tag
+		previous := tag
 		if err := ops.ensureImage(ctx, next, func() error {
-			return ops.Build(ctx, next, l.Dockerfile, dir, parent)
+			return ops.Build(ctx, next, l.Dockerfile, dir, previous)
 		}); err != nil {
 			return "", err
 		}
@@ -99,6 +103,35 @@ func (o ChainOps) ensureImage(ctx context.Context, tag string, build func() erro
 	}
 	o.debugf("building image %s", tag)
 	return build()
+}
+
+// ensureBaseParent builds the project's own base image, if the plan has one,
+// and returns the tag or reference the embedded paddock/base layer builds on.
+// An empty result means the embedded Dockerfile's default parent.
+func (o ChainOps) ensureBaseParent(ctx context.Context, img plan.ImagePlan) (string, error) {
+	if img.BaseBuild == nil {
+		return img.Base, nil
+	}
+	b := img.BaseBuild
+	df, err := os.ReadFile(b.Dockerfile)
+	if err != nil {
+		return "", fmt.Errorf("project image: %w", err)
+	}
+	dir, err := filepath.EvalSymlinks(b.Context)
+	if err != nil {
+		return "", fmt.Errorf("project image: %w", err)
+	}
+	hash, err := Hash(df, dir, "")
+	if err != nil {
+		return "", fmt.Errorf("project image: %w", err)
+	}
+	tag := ProjectBaseTag(hash)
+	if err := o.ensureImage(ctx, tag, func() error {
+		return o.Build(ctx, tag, b.Dockerfile, dir, "")
+	}); err != nil {
+		return "", err
+	}
+	return tag, nil
 }
 
 func (o ChainOps) ensureEmbeddedImage(ctx context.Context, repo string, dockerfile []byte, parent string) (string, error) {

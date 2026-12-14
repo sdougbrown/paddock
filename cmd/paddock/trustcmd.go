@@ -43,7 +43,7 @@ func newTrustCmd() *clicontract.Command {
 				return nil, err
 			}
 			if c == nil {
-				return nil, fmt.Errorf("no paddock.toml in %s", ws)
+				return nil, fmt.Errorf("no paddock.toml or %s in %s", config.DevcontainerFile, ws)
 			}
 			digest, err := trust.Hash(c)
 			if err != nil {
@@ -53,7 +53,7 @@ func newTrustCmd() *clicontract.Command {
 			if err := store.Approve(ws, digest); err != nil {
 				return nil, err
 			}
-			fmt.Fprintf(stderr, "Approved paddock.toml for %s\n", ws)
+			fmt.Fprintf(stderr, "Approved %s for %s\n", c.Source(), ws)
 			return nil, nil
 		}}
 }
@@ -62,11 +62,11 @@ func launchEngine(ctx context.Context, p *plan.Plan, stderr io.Writer) (engine.E
 	if pr := p.Project; pr != nil && !pr.Trusted {
 		ws := p.Workspace
 		if pr.Policy == "deny" {
-			return nil, fmt.Errorf("profile %q denies paddock.toml in %s", p.Profile, ws)
+			return nil, fmt.Errorf("profile %q denies %s in %s", p.Profile, pr.Source, ws)
 		}
 		out, ok := stderr.(*os.File)
-		if !ok || !runstage.IsTTY(os.Stdin) || !runstage.IsTTY(out) || !confirmProject(os.Stdin, stderr, ws, pr.Summary) {
-			return nil, fmt.Errorf("paddock.toml in %s is not approved; run: paddock trust --workspace %s", ws, ws)
+		if !ok || !runstage.IsTTY(os.Stdin) || !runstage.IsTTY(out) || !confirmProject(os.Stdin, stderr, ws, pr.Source, pr.Summary) {
+			return nil, fmt.Errorf("%s in %s is not approved; run: paddock trust --workspace %s", pr.Source, ws, ws)
 		}
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -90,8 +90,8 @@ func launchEngine(ctx context.Context, p *plan.Plan, stderr io.Writer) (engine.E
 	return eng, nil
 }
 
-func confirmProject(in io.Reader, out io.Writer, ws, summary string) bool {
-	fmt.Fprintf(out, "%s\nApprove paddock.toml for %s? [y/N] ", summary, ws)
+func confirmProject(in io.Reader, out io.Writer, ws, source, summary string) bool {
+	fmt.Fprintf(out, "%s\nApprove %s for %s? [y/N] ", summary, source, ws)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	s := strings.ToLower(strings.TrimSpace(line))
 	return err == nil && (s == "y" || s == "yes")

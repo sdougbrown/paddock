@@ -99,7 +99,7 @@ func TestProjectTrust(t *testing.T) {
 func TestConfirmProject(t *testing.T) {
 	for line, want := range map[string]bool{"y\n": true, "YES\n": true, "no\n": false, "\n": false, "": false, "yes please\n": false} {
 		var out bytes.Buffer
-		if confirmProject(strings.NewReader(line), &out, "repo", "tools") != want || out.String() != "tools\nApprove paddock.toml for repo? [y/N] " {
+		if confirmProject(strings.NewReader(line), &out, "repo", "paddock.toml", "tools") != want || out.String() != "tools\nApprove paddock.toml for repo? [y/N] " {
 			t.Errorf("%q: %q", line, out.String())
 		}
 	}

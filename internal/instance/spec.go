@@ -24,6 +24,7 @@ type Spec struct {
 	BoxeryHost          string            `json:"boxery_host,omitempty"`
 	BoxeryWorkdirRoot   string            `json:"boxery_workdir_root,omitempty"`
 	RemoteHost          string            `json:"remote_host,omitempty"`
+	RemoteRuntime       string            `json:"remote_runtime,omitempty"`
 	RemoteWorkdirRoot   string            `json:"remote_workdir_root,omitempty"`
 	RemotePort          int               `json:"remote_port,omitempty"`
 	RemoteIdentityFile  string            `json:"remote_identity_file,omitempty"`
@@ -70,6 +71,7 @@ func SpecFromPlan(p *plan.Plan) Spec {
 	}
 	if r := p.Remote; r != nil {
 		s.RemoteHost = r.Host
+		s.RemoteRuntime = r.Runtime
 		s.RemoteWorkdirRoot = r.WorkdirRoot
 		s.RemotePort = r.Port
 		s.RemoteIdentityFile = r.IdentityFile
@@ -94,7 +96,7 @@ func (s Spec) Diff(o Spec) []string {
 	if s.BoxeryHost != o.BoxeryHost || s.BoxeryWorkdirRoot != o.BoxeryWorkdirRoot {
 		d = append(d, "boxery")
 	}
-	if s.RemoteHost != o.RemoteHost || s.RemoteWorkdirRoot != o.RemoteWorkdirRoot || s.RemotePort != o.RemotePort || s.RemoteIdentityFile != o.RemoteIdentityFile || !slices.Equal(s.RemoteSSHOptions, o.RemoteSSHOptions) {
+	if s.RemoteRuntime != o.RemoteRuntime || s.RemoteHost != o.RemoteHost || s.RemoteWorkdirRoot != o.RemoteWorkdirRoot || s.RemotePort != o.RemotePort || s.RemoteIdentityFile != o.RemoteIdentityFile || !slices.Equal(s.RemoteSSHOptions, o.RemoteSSHOptions) {
 		d = append(d, "remote")
 	}
 	if s.Engine != o.Engine {

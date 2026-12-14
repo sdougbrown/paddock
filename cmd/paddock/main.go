@@ -164,6 +164,7 @@ func (e exitCodeError) Error() string { return fmt.Sprintf("exit status %d", int
 type versionResult struct{ version string }
 
 var exportPatchFlag = clicontract.Flag{Name: "export-patch", Kind: clicontract.String, Usage: "write remote git diff HEAD to a local patch file"}
+var exportBranchFlag = clicontract.Flag{Name: "export-branch", Kind: clicontract.String, Usage: "import remote commits into a new local branch"}
 var exportFlag = clicontract.Flag{Name: "export", Kind: clicontract.Repeat, Usage: "copy remote-relative path into local directory (remote-rel:local-path)"}
 var adapterFlag = clicontract.Flag{Name: "adapter", Kind: clicontract.String, Usage: "harness adapter for [botfiles] (overrides profile botfiles.adapter)"}
 
@@ -181,16 +182,20 @@ func newPlanCmd() *clicontract.Command {
 				return nil, errors.New("--profile is required")
 			}
 			o := resolve.Options{
-				Profile:     inv.Flags["profile"],
-				Spec:        inv.Flags["spec"],
-				Workspace:   inv.Flags["workspace"],
-				Phase:       inv.Flags["phase"],
-				Adapter:     inv.Flags["adapter"],
-				Instance:    inv.Flags["instance"],
-				ExportPatch: inv.Flags["export-patch"],
-				Exports:     inv.Repeated["export"],
-				Engine:      inv.Flags["engine"],
-				Argv:        inv.Args,
+				Profile:      inv.Flags["profile"],
+				Spec:         inv.Flags["spec"],
+				Workspace:    inv.Flags["workspace"],
+				Phase:        inv.Flags["phase"],
+				Adapter:      inv.Flags["adapter"],
+				Instance:     inv.Flags["instance"],
+				ExportPatch:  inv.Flags["export-patch"],
+				ExportBranch: inv.Flags["export-branch"],
+				Exports:      inv.Repeated["export"],
+				Engine:       inv.Flags["engine"],
+				Argv:         inv.Args,
+			}
+			if inv.Supplied["export-branch"] && o.ExportBranch == "" {
+				return nil, errors.New("--export-branch requires a branch name")
 			}
 			p, err := resolvePlan(o)
 			if err != nil {
@@ -199,7 +204,7 @@ func newPlanCmd() *clicontract.Command {
 			return p, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, exportPatchFlag, exportFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
+	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, exportPatchFlag, exportBranchFlag, exportFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
 	planFlagDecls(cmd)
 	return cmd
 }
@@ -224,16 +229,20 @@ func newRunCmd() *clicontract.Command {
 				return nil, errors.New("--verify takes no command")
 			}
 			o := resolve.Options{
-				Profile:     inv.Flags["profile"],
-				Spec:        inv.Flags["spec"],
-				Workspace:   inv.Flags["workspace"],
-				Phase:       "run",
-				Adapter:     inv.Flags["adapter"],
-				Instance:    inv.Flags["instance"],
-				ExportPatch: inv.Flags["export-patch"],
-				Exports:     inv.Repeated["export"],
-				Engine:      inv.Flags["engine"],
-				Argv:        inv.Args,
+				Profile:      inv.Flags["profile"],
+				Spec:         inv.Flags["spec"],
+				Workspace:    inv.Flags["workspace"],
+				Phase:        "run",
+				Adapter:      inv.Flags["adapter"],
+				Instance:     inv.Flags["instance"],
+				ExportPatch:  inv.Flags["export-patch"],
+				ExportBranch: inv.Flags["export-branch"],
+				Exports:      inv.Repeated["export"],
+				Engine:       inv.Flags["engine"],
+				Argv:         inv.Args,
+			}
+			if inv.Supplied["export-branch"] && o.ExportBranch == "" {
+				return nil, errors.New("--export-branch requires a branch name")
 			}
 			p, err := resolvePlan(o)
 			if err != nil {
@@ -253,7 +262,7 @@ func newRunCmd() *clicontract.Command {
 			return nil, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, exportPatchFlag, exportFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
+	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, exportPatchFlag, exportBranchFlag, exportFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
 	planFlagDecls(cmd)
 	return cmd
 }

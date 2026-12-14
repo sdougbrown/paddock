@@ -18,16 +18,17 @@ import (
 
 // Options selects what to resolve.
 type Options struct {
-	ExportPatch string
-	Exports     []string
-	Instance    string
-	Profile     string
-	Adapter     string // overrides the profile's Botfiles adapter
-	Spec        string // explicit spec ref; empty selects automatically
-	Workspace   string // empty means the current directory
-	Phase       string // empty means plan.PhaseRun
-	Engine      string // explicit --engine override; empty defers to the profile and PADDOCK_ENGINE
-	Argv        []string
+	ExportPatch  string
+	ExportBranch string
+	Exports      []string
+	Instance     string
+	Profile      string
+	Adapter      string // overrides the profile's Botfiles adapter
+	Spec         string // explicit spec ref; empty selects automatically
+	Workspace    string // empty means the current directory
+	Phase        string // empty means plan.PhaseRun
+	Engine       string // explicit --engine override; empty defers to the profile and PADDOCK_ENGINE
+	Argv         []string
 }
 
 // Resolver builds Plans from a config root.

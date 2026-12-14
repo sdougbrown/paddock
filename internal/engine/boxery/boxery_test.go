@@ -89,6 +89,19 @@ func TestBoxeryNoFreeVM(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestBoxeryExportBranchBeforeRelease(t *testing.T) {
+	e, p := fixture(t)
+	p.Mounts[0].ReadOnly = false
+	p.Boxery.ExportBranch = "review/boxery"
+	p.Argv = []string{"git", "-c", "user.name=T", "-c", "user.email=t@test", "commit", "-qam", "result"}
+	if code, err := e.Run(t.Context(), &p, engine.Options{}); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	released(t, e.Bin)
+	if b, err := exec.Command("git", "-C", p.Workspace, "log", "-1", "--format=%s", "review/boxery").Output(); err != nil || string(b) != "result\n" {
+		t.Fatal(string(b), err)
+	}
+}
 func TestBoxeryFreshAndExport(t *testing.T) {
 	e, p := fixture(t)
 	e.renewInterval = 10 * time.Millisecond

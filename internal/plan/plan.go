@@ -48,20 +48,40 @@ type ExportSpec struct {
 	LocalPath string `json:"local_path"`
 }
 
+func ValidBranch(s string) bool {
+	if s == "HEAD" || strings.HasPrefix(s, "-") || strings.Contains(s, "..") || strings.HasSuffix(s, ".") {
+		return false
+	}
+	for part := range strings.SplitSeq(s, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+		for _, r := range part {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-", r)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func ValidExportPath(s string) bool {
 	return filepath.IsLocal(s) && filepath.Clean(s) != "." && !slices.Contains(strings.Split(s, "/"), "..") && !strings.ContainsRune(s, 0)
 }
 
 type BoxeryPlan struct {
-	Host        string       `json:"host,omitempty"`
-	TTLSeconds  int          `json:"ttl_seconds"`
-	WaitSeconds int          `json:"wait_seconds"`
-	WorkdirRoot string       `json:"workdir_root"`
-	ExportPatch string       `json:"export_patch,omitempty"`
-	Exports     []ExportSpec `json:"exports,omitempty"`
+	ExportBranch string       `json:"export_branch,omitempty"`
+	Host         string       `json:"host,omitempty"`
+	TTLSeconds   int          `json:"ttl_seconds"`
+	WaitSeconds  int          `json:"wait_seconds"`
+	WorkdirRoot  string       `json:"workdir_root"`
+	ExportPatch  string       `json:"export_patch,omitempty"`
+	Exports      []ExportSpec `json:"exports,omitempty"`
 }
 
 type RemotePlan struct {
+	Runtime      string       `json:"runtime"`
+	ExportBranch string       `json:"export_branch,omitempty"`
 	Host         string       `json:"host"`
 	Port         int          `json:"port,omitempty"`
 	IdentityFile string       `json:"identity_file,omitempty"`

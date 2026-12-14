@@ -164,6 +164,7 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 	defer cancel(nil)
 	tr := boxeryTransport{e: e, host: b.Host}
 	base := path.Join(b.WorkdirRoot, name)
+	var snap remote.SnapshotInfo
 	if p.Instance == nil {
 		tr.vm, _, err = e.acquireLease(ctx, b.Host, b.TTLSeconds, b.WaitSeconds)
 		if err != nil {
@@ -186,6 +187,7 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 		}
 		defer func() { err = errors.Join(err, lease.Release(ops)) }()
 		tr.vm, base = lease.Meta.RemoteTarget, lease.Meta.RemoteDir
+		snap.HeadSHA = lease.Meta.BaseSHA
 	}
 	stop := e.keepAlive(ctx, cancel, b, tr.vm)
 	defer func() {
@@ -195,7 +197,7 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 		}
 	}()
 	if p.Instance == nil {
-		if _, err = remote.SyncCheckout(ctx, tr, p.Workspace, base, spec.Writable); err != nil {
+		if snap, err = remote.SyncCheckout(ctx, tr, p.Workspace, base, spec.Writable); err != nil {
 			return 1, fmt.Errorf("sync checkout: %w", err)
 		}
 	}
@@ -208,7 +210,7 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 	if err != nil {
 		return code, err
 	}
-	if err = remote.RunExports(ctx, tr, path.Join(base, "ws"), b.ExportPatch, b.Exports); err != nil {
+	if err = remote.RunExports(ctx, tr, path.Join(base, "ws"), p, snap.HeadSHA); err != nil {
 		return 1, err
 	}
 	return code, nil

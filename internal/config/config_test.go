@@ -81,7 +81,12 @@ func TestRemoteProfile(t *testing.T) {
 	if err != nil || p.Remote.Port != 2222 {
 		t.Fatal(p, err)
 	}
-	for _, s := range []string{"", "host='-o'", "host='two words'", "host='a'\nport=65536", "host='a'\nworkdir_root='/a/../b'", "host='a'\nworkdir_root='a'", "host='a'\nssh_options=['-F']", "host='a'\n[network]\npolicy='none'", "host='a'\n[network]\npolicy='allowlist'", "host='a'\n[limits]\ncpus=1", "host='a'\n[limits]\nmemory='1G'"} {
+	for _, rt := range []string{"auto", "docker", "podman"} {
+		if _, err := load("host='a'\nruntime='" + rt + "'\n[limits]\ncpus=1\nmemory='1G'\n[network]\npolicy='allowlist'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []string{"", "host='-o'", "host='two words'", "host='a'\nport=65536", "host='a'\nworkdir_root='/a/../b'", "host='a'\nworkdir_root='a'", "host='a'\nssh_options=['-F']", "host='a'\nruntime='host'", "host='a'\nruntime='bad'"} {
 		if _, err := load(s); err == nil {
 			t.Errorf("accepted %s", s)
 		}

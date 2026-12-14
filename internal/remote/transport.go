@@ -83,7 +83,7 @@ func (t SSHTransport) Run(ctx context.Context, c Command) (int, error) {
 	}
 	return code, err
 }
-func checked(ctx context.Context, tr Transport, c Command) error {
+func Checked(ctx context.Context, tr Transport, c Command) error {
 	code, err := tr.Run(ctx, c)
 	if err != nil {
 		return err
@@ -97,5 +97,5 @@ func CleanupRemoteDir(ctx context.Context, tr Transport, base string) error {
 	if !path.IsAbs(base) || path.Clean(base) != base || base == "/" {
 		return fmt.Errorf("unsafe remote cleanup path")
 	}
-	return checked(ctx, tr, Command{Script: `chmod -R u+w "$1" 2>/dev/null || true; rm -rf "$1"`, Args: []string{base}})
+	return Checked(ctx, tr, Command{Script: `chmod -R u+w "$1" 2>/dev/null || true; rm -rf "$1"`, Args: []string{base}})
 }

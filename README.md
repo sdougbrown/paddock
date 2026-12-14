@@ -43,7 +43,7 @@ The binaries are not notarized. `gh` and `curl` downloads carry no quarantine at
 
 For a [Boxery pool](docs/config.md#boxery-runs), set `engine = "boxery"`. Paddock leases a VM, syncs the checkout one way, and retrieves requested exports before release resets the VM.
 
-For [SSH runs](docs/config.md#ssh-runs), set `engine = "ssh"` and `[remote] host` in the profile. The remote account runs a snapshot with its own tools and network, **not a sandbox**. Nothing is copied back unless requested: `--export-patch changes.patch` saves tracked changes and `--export out:./artifacts` copies `out` into `./artifacts`.
+For [SSH runs](docs/config.md#ssh-runs), set `engine = "ssh"` and `[remote] host` in the profile. Docker or rootless Podman runs the snapshot on the SSH host. Use `--export-branch review/work` to import new commits without push credentials. Nothing is copied back unless requested: `--export-patch changes.patch` saves tracked changes and `--export out:./artifacts` copies `out` into `./artifacts`.
 
 Use `--instance <key>` with `plan` or `run` to group compatible workers on
 `podman`, `docker`, `apple-container`, `bwrap`, `ssh`, or `boxery`.

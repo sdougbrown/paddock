@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/sdougbrown/paddock/internal/config"
@@ -16,7 +19,6 @@ import (
 	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/remote"
-
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
@@ -52,11 +54,8 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 	if p.Engine != config.EngineSSH || p.Remote == nil || p.Remote.Host == "" || !path.IsAbs(p.Remote.WorkdirRoot) {
 		return 1, errors.New("ssh requires an ssh plan with [remote] host and absolute workdir_root")
 	}
-	if o.Verify {
-		return 1, errors.New("verify is not supported on ssh")
-	}
-	if err = config.CheckEngineCapabilities(p.Engine, p.Network.Policy, config.Limits{CPUs: p.Limits.CPUs, Memory: p.Limits.Memory}); err != nil {
-		return 1, err
+	if o.Verify && p.Instance != nil {
+		return 1, errors.New("--verify is not supported with --instance")
 	}
 	copyPlan := *p
 	p = &copyPlan
@@ -68,48 +67,63 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 		return 1, errors.New("writable SSH instance requires instance.allow_shared_write")
 	}
 	engine.DefaultStreams(&e.Stdin, &e.Stdout, &e.Stderr)
-	name, err := runstage.NewRunName()
+	id, err := runstage.NewRunName()
 	if err != nil {
 		return 1, err
 	}
 	tr := e.transport(p.Remote)
-	base := path.Join(p.Remote.WorkdirRoot, name)
+	h := host{Engine: e, tr: tr}
+	if err = h.prepare(ctx, p); err != nil {
+		return 1, err
+	}
+	spec.RemoteRuntime = h.runtime
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	p.Mounts = slices.Clone(p.Mounts)
+	if len(p.Mounts) != 1 || p.Mounts[0].Host != p.Workspace {
+		return 1, errors.New("ssh requires a single workspace mount")
+	}
+	if p.Tools != nil {
+		if err = h.tools(ctx, p, id, sigs); err != nil {
+			return 1, err
+		}
+		spec.ToolsHash = p.Tools.Hash
+	}
+	base, name := path.Join(p.Remote.WorkdirRoot, id), id
+	var sha string
 	if p.Instance == nil {
 		defer func() { err = errors.Join(err, cleanup(tr, base)) }()
-		if _, err = remote.SyncCheckout(ctx, tr, p.Workspace, base, spec.Writable); err != nil {
-			return 1, fmt.Errorf("sync checkout: %w", err)
+		snap, errSync := remote.SyncCheckout(ctx, tr, p.Workspace, base, spec.Writable)
+		if errSync != nil {
+			return 1, fmt.Errorf("sync checkout: %w", errSync)
 		}
+		sha = snap.HeadSHA
+		p.Mounts[0].Host = path.Join(base, "ws")
 	} else {
-		lease, ops, errAcquire := e.acquire(ctx, p, tr, spec, name)
-		if errAcquire != nil {
-			return 1, errAcquire
+		opts := remote.InstanceOptions{Home: e.Home, StateRoot: e.StateRoot, ReaperExe: e.ReaperExe, WorkdirRoot: p.Remote.WorkdirRoot, Stop: e.stop,
+			Start: func(*instance.Meta) (remote.Transport, error) { return tr, nil },
+			AfterSync: func(m *instance.Meta) error {
+				m.Container = id
+				p.Mounts[0].Host = path.Join(m.RemoteDir, "ws")
+				return h.startHolder(ctx, p, m.RemoteDir, id)
+			}}
+		lease, ops, acquireErr := remote.Acquire(ctx, p, spec, id, opts)
+		if acquireErr != nil {
+			return 1, acquireErr
 		}
 		defer func() { err = errors.Join(err, lease.Release(ops)) }()
-		base = lease.Meta.RemoteDir
+		base, name, sha = lease.Meta.RemoteDir, lease.Meta.Container, lease.Meta.BaseSHA
 	}
-	code, err = remote.RunWorker(ctx, tr, p, base, name, remote.WorkerOptions{Stdin: e.Stdin, Stdout: e.Stdout, Stderr: e.Stderr, Getenv: e.Getenv, Debugf: e.debugf, CancelGrace: e.cancelGrace, StopGrace: e.stopGrace})
+	code, err = h.run(ctx, p, base, name, id, o.Verify, sigs)
 	if err != nil {
 		return code, err
 	}
-	ws := path.Join(base, "ws")
-	if err = remote.RunExports(ctx, tr, ws, p.Remote.ExportPatch, p.Remote.Exports); err != nil {
+	exports := exportTransport{tr, &h, path.Join(base, "ws")}
+	if err = remote.RunExports(ctx, exports, "/ws", p, sha); err != nil {
 		return 1, err
 	}
 	return code, nil
-}
-
-func (e Engine) acquire(ctx context.Context, p *plan.Plan, tr remote.Transport, spec instance.Spec, name string) (*instance.Lease, instance.RuntimeOps, error) {
-	o := remote.InstanceOptions{Home: e.Home, StateRoot: e.StateRoot, ReaperExe: e.ReaperExe, WorkdirRoot: p.Remote.WorkdirRoot, Start: func(*instance.Meta) (remote.Transport, error) { return tr, nil }}
-	o.Stop = func(m instance.Meta) error {
-		if m.Engine != config.EngineSSH {
-			return fmt.Errorf("not an ssh instance")
-		}
-		if len(m.Spec.Diff(spec)) > 0 {
-			return e.stop(m)
-		}
-		return cleanup(tr, m.RemoteDir)
-	}
-	return remote.Acquire(ctx, p, spec, name, o)
 }
 
 func cleanup(tr remote.Transport, dir string) error {
@@ -125,10 +139,10 @@ func (e Engine) stop(m instance.Meta) error {
 		return errors.New("invalid ssh instance metadata")
 	}
 	tr := e.transport(&plan.RemotePlan{Host: m.RemoteTarget, Port: s.RemotePort, IdentityFile: s.RemoteIdentityFile, SSHOptions: s.RemoteSSHOptions})
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := remote.StopWorkers(ctx, tr, m.RemoteDir); err != nil {
-		return err
+	if m.Container != "" {
+		if err := removeContainer(tr, s.RemoteRuntime, m.Container); err != nil {
+			return err
+		}
 	}
 	return cleanup(tr, m.RemoteDir)
 }

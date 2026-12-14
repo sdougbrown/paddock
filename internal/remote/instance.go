@@ -16,6 +16,7 @@ import (
 type InstanceOptions struct {
 	Home, StateRoot, ReaperExe, WorkdirRoot string
 	Start                                   func(*instance.Meta) (Transport, error)
+	AfterSync                               func(*instance.Meta) error
 	Stop                                    func(instance.Meta) error
 }
 
@@ -44,8 +45,14 @@ func Acquire(ctx context.Context, p *plan.Plan, spec instance.Spec, name string,
 		}
 		m.RemoteTarget = tr.Target()
 		m.SyncDigest = snap.Info.Digest
+		m.BaseSHA = snap.Info.HeadSHA
 		if err := SyncSnapshot(ctx, tr, p.Workspace, m.RemoteDir, spec.Writable, snap); err != nil {
 			return errors.Join(err, ops.Stop(*m))
+		}
+		if o.AfterSync != nil {
+			if err := o.AfterSync(m); err != nil {
+				return errors.Join(err, ops.Stop(*m))
+			}
 		}
 		return nil
 	}

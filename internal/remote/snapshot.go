@@ -103,12 +103,15 @@ func treeFiles(dir string) ([]string, error) {
 
 // Normalize metadata so touching a file alone doesn't invalidate a lease.
 func pack(ctx context.Context, w io.Writer, dir string, names []string) error {
+	return packTree(ctx, tar.NewWriter(w), dir, names)
+}
+
+func packTree(ctx context.Context, tw *tar.Writer, dir string, names []string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	tw := tar.NewWriter(w)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -152,18 +155,53 @@ func pack(ctx context.Context, w io.Writer, dir string, names []string) error {
 	return tw.Close()
 }
 func sendTarHashed(ctx context.Context, tr Transport, c Command, dir string, names []string) (string, error) {
-	rd, wr := io.Pipe()
 	h := sha256.New()
+	err := stream(ctx, tr, c, func(w io.Writer) error { return pack(ctx, io.MultiWriter(w, h), dir, names) })
+	return fmt.Sprintf("%x", h.Sum(nil)), err
+}
+
+// SendTree streams a staging directory or an image context. A spec's
+// Dockerfile may live outside the context, so include it under a private name.
+func SendTree(ctx context.Context, tr Transport, c Command, dir, dockerfile string) error {
+	names, err := treeFiles(dir)
+	if err != nil {
+		return err
+	}
+	return stream(ctx, tr, c, func(w io.Writer) error {
+		tw := tar.NewWriter(w)
+		if dockerfile != "" {
+			if slices.Contains(names, BuildFile) {
+				return fmt.Errorf("image context contains reserved %s", BuildFile)
+			}
+			df, err := os.ReadFile(dockerfile)
+			if err != nil {
+				return err
+			}
+			if err := tw.WriteHeader(&tar.Header{Name: BuildFile, Size: int64(len(df)), Mode: 0644}); err != nil {
+				return err
+			}
+			if _, err := tw.Write(df); err != nil {
+				return err
+			}
+		}
+		return packTree(ctx, tw, dir, names)
+	})
+}
+
+const BuildFile = ".paddock.Dockerfile"
+
+func stream(ctx context.Context, tr Transport, c Command, write func(io.Writer) error) error {
+	rd, wr := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := pack(ctx, io.MultiWriter(wr, h), dir, names)
+		err := write(wr)
 		wr.CloseWithError(err)
 		done <- err
 	}()
 	c.Stdin = rd
-	err := checked(ctx, tr, c)
+	err := Checked(ctx, tr, c)
 	rd.Close()
-	return fmt.Sprintf("%x", h.Sum(nil)), errors.Join(err, <-done)
+	return errors.Join(err, <-done)
 }
 
 const checkout = `set -eu

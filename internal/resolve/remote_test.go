@@ -26,13 +26,24 @@ func TestRemoteResolution(t *testing.T) {
 	}
 	const body = "[remote]\nhost='build'\nidentity_file='~/key'\n"
 	profile(body)
-	o := Options{Workspace: ws, Engine: "ssh", Profile: "p", ExportPatch: "changes", Exports: []string{"out:dest:1"}}
+	o := Options{Workspace: ws, Engine: "ssh", Profile: "p", ExportBranch: "work/new", ExportPatch: "changes", Exports: []string{"out:dest:1"}}
 	p, err := r.Resolve(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Remote.Host != "build" || p.Remote.IdentityFile != filepath.Join(home, "key") || p.Remote.WorkdirRoot != "/tmp/paddock-remote" || !filepath.IsAbs(p.Remote.ExportPatch) || !strings.HasSuffix(p.Remote.Exports[0].LocalPath, "/dest:1") || p.Tools != nil || p.Network.Policy != "host" {
+	if p.Remote.Host != "build" || p.Remote.IdentityFile != filepath.Join(home, "key") || p.Remote.WorkdirRoot != "/tmp/paddock-remote" || !filepath.IsAbs(p.Remote.ExportPatch) || !strings.HasSuffix(p.Remote.Exports[0].LocalPath, "/dest:1") || p.Tools == nil || p.Tools.CacheHost != "" || p.Network.Policy != "host" || p.Remote.Runtime != "auto" || p.Remote.ExportBranch != "work/new" {
 		t.Fatalf("unexpected plan %+v", p)
+	}
+	profile(body + "runtime='podman'\n[claude]\n[network]\npolicy='none'")
+	if p, err := r.Resolve(o); err != nil || p.Remote.Runtime != "podman" || p.Network.Policy != "none" || !p.Claude.Enabled {
+		t.Fatal(p, err)
+	}
+	for _, bad := range []string{"..", "-f", "a b", "bad\nname", ".hidden", "name.lock", "foo//bar", "HEAD"} {
+		q := o
+		q.ExportBranch = bad
+		if _, err := r.Resolve(q); err == nil || !strings.Contains(err.Error(), "--export-branch") {
+			t.Fatal(bad, err)
+		}
 	}
 	o.Engine = "boxery"
 	profile("")
@@ -41,6 +52,9 @@ func TestRemoteResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := p.Boxery
+	if b.ExportBranch != "work/new" {
+		t.Fatal(b)
+	}
 	if b.Host != "" || b.WorkdirRoot != "/tmp/paddock-remote" || b.TTLSeconds != 1800 || b.WaitSeconds != 60 || !filepath.IsAbs(b.ExportPatch) || !strings.HasSuffix(b.Exports[0].LocalPath, "/dest:1") || p.Tools != nil || p.Network.Policy != "host" {
 		t.Fatalf("unexpected boxery plan %+v", b)
 	}
@@ -60,7 +74,7 @@ func TestRemoteResolution(t *testing.T) {
 		{"", "ssh", "a:b", "[remote] host"},
 		{body + "[workspaces.other]\npath='/a'", "ssh", "a:b", "workspaces"},
 		{body + "[mounts]\nreadonly=['/a']", "ssh", "a:b", "mounts.readonly"},
-		{body + "[claude]\n", "ssh", "a:b", "[claude]"},
+		{"[claude]\n", "boxery", "a:b", "[claude]"},
 		{body + "[workspace]\nmode='rw'\nreadonly=['sub']", "ssh", "a:b", "workspace.readonly"},
 		{body, "ssh", "a/../b:c", "--export"},
 		{body, "bwrap", "a:b", "only to remote"},

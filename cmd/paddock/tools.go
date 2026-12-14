@@ -2,46 +2,25 @@ package main
 
 import (
 	"context"
-	"errors"
+
 	"fmt"
 	"io"
 	"os"
-	"path"
+
 	"path/filepath"
-	"strings"
 
 	"github.com/sdougbrown/paddock/internal/engine"
 	"github.com/sdougbrown/paddock/internal/filelock"
-	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/runstage"
 )
-
-const installTools = `
-export MISE_DATA_DIR="$1/data" MISE_CONFIG_DIR="$1/mise-cfg" MISE_TRUSTED_CONFIG_PATHS="$1/config"
-export MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state
-build=$1
-set --
-if [ -f "$build/config/mise.lock" ]; then set -- --locked; fi
-mise -C "$build/config" install "$@" >&2
-bins=$(mise -C "$build/config" bin-paths)
-printf '%s\n' "$bins" | while IFS= read -r bin; do
-  case "$bin" in "$MISE_DATA_DIR"/*) printf '%s\n' "${bin#"$MISE_DATA_DIR"/}";; esac
-done > "$build/bin-paths.txt"
-`
 
 func binPaths(dir, guest string) ([]string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "bin-paths.txt"))
 	if err != nil {
 		return nil, err
 	}
-	var bins []string
-	for rel := range strings.SplitSeq(strings.TrimSuffix(string(b), "\n"), "\n") {
-		if !filepath.IsLocal(rel) || strings.ContainsAny(rel, ":\x00") {
-			return nil, errors.New("mise: empty or invalid relative bin path")
-		}
-		bins = append(bins, path.Join(guest, rel))
-	}
-	return bins, nil
+	return runstage.ToolBinPaths(b, guest)
 }
 
 // EnsureTools installs once per target and mise config. A warm cache needs
@@ -79,15 +58,9 @@ func EnsureTools(ctx context.Context, eng engine.Engine, p *plan.Plan, stderr io
 	if hit() {
 		return nil
 	}
-	net := p.Network
-	if p.Phase != plan.PhaseSetup && net.Policy != initcfg.PolicyHost {
-		if t.NetworkError != nil {
-			return fmt.Errorf("mise install: %w", t.NetworkError)
-		}
-		net = t.Network
-	}
-	if net.Policy == initcfg.PolicyNone || net.Policy == "" {
-		return errors.New("mise install requires setup network access (policy is none)")
+	net, err := runstage.ToolNetwork(p)
+	if err != nil {
+		return err
 	}
 	tmp := root + ".tmp"
 	if err := os.RemoveAll(tmp); err != nil {
@@ -111,7 +84,7 @@ func EnsureTools(ctx context.Context, eng engine.Engine, p *plan.Plan, stderr io
 		build = tmp
 	}
 	install := &plan.Plan{Profile: p.Profile, Engine: p.Engine, Image: p.Image, Limits: p.Limits, Network: net, Phase: plan.PhaseSetup,
-		Workspace: build, Workdir: build, Mounts: []plan.Mount{{Host: tmp, Guest: build}}, Argv: []string{"sh", "-ec", installTools, "sh", build}}
+		Workspace: build, Workdir: build, Mounts: []plan.Mount{{Host: tmp, Guest: build}}, Argv: []string{"sh", "-ec", runstage.InstallTools, "sh", build}}
 	fmt.Fprintf(stderr, "paddock: installing mise tools for %s\n", t.Target)
 	code, err := eng.Run(ctx, install, engine.Options{})
 	if err != nil {

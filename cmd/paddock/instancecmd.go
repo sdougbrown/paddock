@@ -43,6 +43,8 @@ func newInstanceCmd() *clicontract.Command {
 	}}
 }
 
+func stopReapedInstance(m instance.Meta) error { return stopWorkers(m, nil) }
+
 func stopWorkers(m instance.Meta, pids []int) error {
 	if m.Container != "" && m.Engine != config.EngineBwrap {
 		e, err := newEngine(m.Engine)

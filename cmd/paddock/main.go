@@ -22,6 +22,7 @@ import (
 	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/resolve"
+	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
 // version is set at release time with -ldflags "-X main.version=<v>".
@@ -38,6 +39,9 @@ func main() {
 		os.Exit(code)
 	}
 	if code, handled := docker.Dispatch(os.Args[1:]); handled {
+		os.Exit(code)
+	}
+	if code, handled := runstage.DispatchReaper(os.Args[1:], stopReapedInstance); handled {
 		os.Exit(code)
 	}
 	os.Exit(clicontract.Run(app(), paddockAdapter{}, os.Args[1:], os.Stdout, os.Stderr))

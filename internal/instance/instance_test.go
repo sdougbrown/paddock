@@ -53,6 +53,51 @@ func TestConcurrentWorkers(t *testing.T) {
 	}
 }
 
+func TestReap(t *testing.T) {
+	now := time.Now()
+	s := Store{StateRoot: t.TempDir(), Now: func() time.Time { return now }}
+	var gen uint64
+	ops := RuntimeOps{OnIdle: func(m Meta) error { gen = m.IdleGen; return nil }}
+	join := func() *Lease {
+		t.Helper()
+		l, err := s.Acquire("demo", Spec{}, "1m", "w", ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	check := func(g uint64, want bool) {
+		t.Helper()
+		stopped := false
+		got, err := s.Reap("demo", g, func(Meta) error { stopped = true; return nil })
+		if err != nil || got != want || stopped != want {
+			t.Fatalf("generation %d: reaped=%v stopped=%v err=%v", g, got, stopped, err)
+		}
+	}
+	if err := join().Release(ops); err != nil {
+		t.Fatal(err)
+	}
+	first := gen
+	check(first, false)
+	l := join()
+	now = now.Add(time.Minute)
+	check(first, false)
+	if err := l.Release(ops); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	check(first, false)
+	failure := errors.New("stop failed")
+	if ok, err := s.Reap("demo", gen, func(Meta) error { return failure }); ok || !errors.Is(err, failure) {
+		t.Fatalf("failed stop: %v %v", ok, err)
+	}
+	check(gen, true)
+	if _, err := os.Stat(l.InstDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("instance dir: %v", err)
+	}
+	check(gen, false)
+}
+
 func TestIdleWindow(t *testing.T) {
 	now := time.Now()
 	s := Store{StateRoot: t.TempDir(), Now: func() time.Time { return now }}

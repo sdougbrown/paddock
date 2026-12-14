@@ -55,6 +55,43 @@ func (s Store) now() time.Time {
 }
 func (s Store) root() string { return filepath.Join(s.StateRoot, "instances") }
 
+// Reap stops only the expired idle cycle that scheduled this timer.
+func (s Store) Reap(key string, gen uint64, stopFn func(Meta) error) (bool, error) {
+	lock, err := s.lock(key)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	dir := filepath.Join(s.root(), key)
+	m, err := readMeta(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	live, err := workers(dir)
+	if err != nil {
+		return false, err
+	}
+	if len(live) > 0 || m.IdleSince == nil || m.IdleGen != gen {
+		return false, nil
+	}
+	ttl, err := time.ParseDuration(m.IdleTTL)
+	if err != nil || ttl <= 0 || s.now().Before(m.IdleSince.Add(ttl)) {
+		return false, nil
+	}
+	if stopFn != nil {
+		if err := stopFn(m); err != nil {
+			return false, err
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s Store) lock(key string) (*os.File, error) {
 	if !config.ValidInstanceKey(key) {
 		return nil, fmt.Errorf("invalid instance key %q", key)

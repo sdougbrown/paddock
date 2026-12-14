@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sdougbrown/paddock/internal/initcfg"
+	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
@@ -41,6 +42,8 @@ type ContainerOps struct {
 	Lookup           func(string) (string, bool)
 	Home             string
 	StateRoot        string
+	ReaperExe        string
+	OnIdle           func(instance.Meta) error
 	Stdin            *os.File
 	Stdout           io.Writer
 	Stderr           io.Writer

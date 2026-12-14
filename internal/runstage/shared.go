@@ -35,10 +35,6 @@ func containerRunShared(ctx context.Context, p *plan.Plan, verify bool, ops Cont
 		return 1, err
 	}
 	u.Home = ops.Home
-	image, bin, entry, err := ops.EnsureImages(ctx, p)
-	if err != nil {
-		return 1, err
-	}
 	id, err := NewRunName()
 	if err != nil {
 		return 1, err
@@ -51,6 +47,10 @@ func containerRunShared(ctx context.Context, p *plan.Plan, verify bool, ops Cont
 	runtimeOps := instance.RuntimeOps{IsAlive: alive, Stop: func(m instance.Meta) error {
 		return StopIfRunning(m.Container, ops.IsRunning, ops.StopContainer)
 	}, Start: func(dir string, m *instance.Meta) error {
+		image, bin, entry, err := ops.EnsureImages(ctx, p)
+		if err != nil {
+			return err
+		}
 		name, err := NewRunName()
 		if err != nil {
 			return err
@@ -84,6 +84,19 @@ func containerRunShared(ctx context.Context, p *plan.Plan, verify bool, ops Cont
 		}
 		return nil
 	}}
+	runtimeOps.OnIdle = ops.OnIdle
+	if runtimeOps.OnIdle == nil {
+		runtimeOps.OnIdle = func(m instance.Meta) error {
+			if m.IdleTTL == "" {
+				return nil
+			}
+			ttl, err := time.ParseDuration(m.IdleTTL)
+			if err != nil || ttl <= 0 {
+				return err
+			}
+			return SpawnIdleReaper(ops.ReaperExe, ops.StateRoot, m.Key, m.IdleGen, ttl)
+		}
+	}
 	store := instance.Store{StateRoot: ops.StateRoot}
 	lease, err := store.Acquire(p.Instance.Key, spec, p.Instance.IdleTTL, id, runtimeOps)
 	if err != nil {

@@ -18,6 +18,11 @@ import (
 )
 
 func TestSharedWorkers(t *testing.T) {
+	t.Run("immediate", func(t *testing.T) { testSharedWorkers(t, "") })
+	t.Run("idle", func(t *testing.T) { testSharedWorkers(t, "1m") })
+}
+
+func testSharedWorkers(t *testing.T, ttl string) {
 	state := t.TempDir()
 	workers := filepath.Join(state, "instances", "demo", "workers")
 	var starts, stops atomic.Int32
@@ -44,6 +49,15 @@ func TestSharedWorkers(t *testing.T) {
 			return []string{"sh", "-ec", `cd "$1"; test -s secrets.env; echo $$ > pid; while [ ! -f TERM ];do sleep .02;done;exit 143`, "sh", dir}
 		}}
 	p := plan.Plan{Engine: "fake", Instance: &plan.InstancePlan{Key: "demo"}, Workdir: "/ws", Network: plan.Network{Policy: "none"}, Argv: []string{"cmd"}, Env: []plan.EnvVar{{Name: "TOKEN", Ref: "TOKEN", Source: plan.SourceEnv}}}
+	var idle atomic.Int32
+	ops.OnIdle = func(m instance.Meta) error {
+		idle.Add(1)
+		if m.IdleSince == nil || m.IdleTTL != ttl {
+			t.Errorf("idle: %+v", m)
+		}
+		return nil
+	}
+	p.Instance.IdleTTL = ttl
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
@@ -86,12 +100,24 @@ func TestSharedWorkers(t *testing.T) {
 	if i := <-done; i != 0 || starts.Load() != 1 || stops.Load() != 0 {
 		t.Fatalf("worker %d, starts %d stops %d", i, starts.Load(), stops.Load())
 	}
+	if idle.Load() != 0 {
+		t.Fatal("idle with siblings")
+	}
 	left, err := filepath.Glob(filepath.Join(workers, "*", SecretsFile))
 	if err != nil || len(left) != 3 {
 		t.Fatalf("remaining secret files: %d, %v", len(left), err)
 	}
 	cancel()
 	wg.Wait()
+	if ttl != "" {
+		if idle.Load() != 1 || stops.Load() != 0 {
+			t.Fatalf("idle=%d stops=%d", idle.Load(), stops.Load())
+		}
+		return
+	}
+	if idle.Load() != 0 {
+		t.Fatal("idle without TTL")
+	}
 	if _, err := os.Stat(workers); !errors.Is(err, os.ErrNotExist) || stops.Load() != 1 {
 		t.Fatalf("last release: %v stops=%d", err, stops.Load())
 	}

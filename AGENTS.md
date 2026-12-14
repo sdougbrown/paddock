@@ -27,10 +27,9 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
 
 ## Package layout
 
-- `cmd/paddock`: thin CLI. It also has two re-exec roles: the guest `paddock-init` when argv[0] is
-  `paddock-init`, and the host watchdog, which `main` hands to `applecontainer.Dispatch`,
-  `podman.Dispatch`, and `docker.Dispatch` before any other argument handling. Without those calls
-  Run cannot start its watchdog, so every run fails.
+- `cmd/paddock`: thin CLI. Before CLI parsing, `main` handles guest `paddock-init` by argv[0],
+  host watchdogs via `applecontainer.Dispatch`, `podman.Dispatch`, and `docker.Dispatch`,
+  and one-shot idle timers via `runstage.DispatchReaper`.
 - `internal/config`: strict TOML types and loaders for profiles and specs, config root
 - `internal/resolve`: extends chain, trust rules, value sources, spec selection, mounts
 - `internal/plan`: the Plan struct produced by resolve and consumed by engines, and the mount rule
@@ -57,7 +56,8 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
 - `internal/guest/pinit`: paddock-init, the guest entrypoint (`Main`): the agent and proxy
   accounts, the materialized agent HOME and `~/.claude` (via `initcfg.PrepareHome`), the agent
   environment and secrets, `/etc/hosts`, the network commit, and the privilege drop and exec of
-  the agent; also the proxy child and the verify role
+  the agent; also the proxy child, verify role, and shared container roles `__hold`, `__exec`,
+  and `__signal`
 
 ## Add an engine
 

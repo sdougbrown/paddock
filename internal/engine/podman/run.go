@@ -36,6 +36,7 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 		Lookup:           e.lookup,
 		Home:             e.Home,
 		StateRoot:        e.StateRoot,
+		ReaperExe:        e.selfExe,
 		Stdin:            e.Stdin,
 		Stdout:           e.Stdout,
 		Stderr:           e.Stderr,

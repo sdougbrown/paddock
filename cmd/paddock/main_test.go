@@ -12,7 +12,9 @@ import (
 	"testing"
 
 	"github.com/sdougbrown/paddock/internal/engine"
+	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
+	"github.com/sdougbrown/paddock/internal/resolve"
 )
 
 // planFixture points PADDOCK_CONFIG_DIR at the resolve testdata root and
@@ -30,6 +32,46 @@ func planFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return ws
+}
+
+func TestInstanceCommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	ws := planFixture(t)
+	invoke := func(success bool, args ...string) string {
+		t.Helper()
+		var out, diag bytes.Buffer
+		if code := run(args, &out, &diag); (code == 0) != success {
+			t.Fatalf("%v: exit %d: %s", args, code, diag.String())
+		}
+		return out.String() + diag.String()
+	}
+	out := invoke(true, "plan", "--instance", "demo", "--profile", "rowsro", "--workspace", ws)
+	var p plan.Plan
+	if json.Unmarshal([]byte(out), &p) != nil || p.Instance == nil || p.Instance.Key != "demo" {
+		t.Fatal(out)
+	}
+	if got := invoke(false, "setup", "--instance", "demo", "--profile", "rows"); !strings.Contains(got, "unknown flag") {
+		t.Fatal(got)
+	}
+	store := instance.Store{StateRoot: resolve.StateRoot(home)}
+	for _, key := range []string{"demo", "other"} {
+		l, err := store.Acquire(key, instance.Spec{Engine: "bwrap"}, "", "w", instance.RuntimeOps{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Release(instance.RuntimeOps{})
+	}
+	invoke(false, "instance", "stop")
+	invoke(false, "instance", "stop", "demo", "--all")
+	invoke(true, "instance", "stop", "demo")
+	if got := invoke(true, "instance", "ls"); strings.Contains(got, "demo") || !strings.Contains(got, `"key": "other"`) {
+		t.Fatal(got)
+	}
+	invoke(true, "instance", "stop", "--all")
+	if got := invoke(true, "instance", "ls"); got != "[]\n" {
+		t.Fatal(got)
+	}
 }
 
 func TestPlanCommand(t *testing.T) {

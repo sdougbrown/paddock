@@ -41,6 +41,12 @@ The binaries are not notarized. `gh` and `curl` downloads carry no quarantine at
 
 `paddock --help` (or `-h`, or bare `paddock`) lists the commands; `paddock <command> --help` lists a command's flags. `plan` does not start a VM; `run` and `setup` do.
 
+Use `--instance <key>` with `plan` or `run` to group compatible bwrap workers.
+Each gets a private home. Writable mounts require `allow_shared_write = true`
+in the profile's [`[instance]` section](docs/config.md#shared-instances).
+`paddock instance ls` lists workers by instance; `paddock instance stop <key>`
+or `paddock instance stop --all` stops them.
+
 ## Project manifests
 
 A workspace-root `paddock.toml` can supply project defaults without an operator spec:

@@ -5,6 +5,8 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/sdougbrown/paddock/internal/envname"
 	"github.com/sdougbrown/paddock/internal/initcfg"
@@ -12,6 +14,7 @@ import (
 
 // Profile is a role profile: what a command may access.
 type Profile struct {
+	Instance     ProfileInstance           `toml:"instance"`
 	ProjectTrust string                    `toml:"project_trust"`
 	Engine       string                    `toml:"engine"`
 	DefaultSpec  string                    `toml:"default_spec"`
@@ -24,6 +27,15 @@ type Profile struct {
 	Claude       *ProfileClaude            `toml:"claude"`
 	Botfiles     *ProfileBotfiles          `toml:"botfiles"`
 	Hooks        *map[string]any           `toml:"hooks"`
+}
+
+type ProfileInstance struct {
+	AllowSharedWrite bool   `toml:"allow_shared_write"`
+	IdleTTL          string `toml:"idle_ttl"`
+}
+
+func ValidInstanceKey(key string) bool {
+	return len(key) <= 64 && nameRe.MatchString(key) && !strings.Contains(key, "..")
 }
 
 type ProfileBotfiles struct {
@@ -102,6 +114,11 @@ func ValidEngine(name string) bool {
 var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 
 func (p *Profile) validate() error {
+	if ttl := p.Instance.IdleTTL; ttl != "" {
+		if d, err := time.ParseDuration(ttl); err != nil || d < 0 {
+			return fmt.Errorf("instance.idle_ttl: expected a non-negative duration, got %q", ttl)
+		}
+	}
 	switch p.ProjectTrust {
 	case "":
 		p.ProjectTrust = "prompt"

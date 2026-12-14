@@ -18,6 +18,7 @@ import (
 
 // Options selects what to resolve.
 type Options struct {
+	Instance  string
 	Profile   string
 	Adapter   string // overrides the profile's Botfiles adapter
 	Spec      string // explicit spec ref; empty selects automatically
@@ -48,6 +49,14 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	phase := o.Phase
 	if phase == "" {
 		phase = plan.PhaseRun
+	}
+	if o.Instance != "" {
+		if phase == plan.PhaseSetup {
+			return nil, fmt.Errorf("--instance is not supported for setup")
+		}
+		if !config.ValidInstanceKey(o.Instance) {
+			return nil, fmt.Errorf("invalid instance key %q", o.Instance)
+		}
 	}
 	if phase != plan.PhaseRun && phase != plan.PhaseSetup {
 		return nil, fmt.Errorf("phase %q must be %q or %q", phase, plan.PhaseRun, plan.PhaseSetup)
@@ -155,6 +164,11 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 			if pathsOverlap(p.Tools.CacheGuest, mount.Guest) {
 				return nil, fmt.Errorf("tool cache %q overlaps mount at %q", p.Tools.CacheGuest, mount.Guest)
 			}
+		}
+	}
+	if o.Instance != "" {
+		if err := resolveInstance(p, o.Instance, prof.Instance); err != nil {
+			return nil, err
 		}
 	}
 	return p, nil

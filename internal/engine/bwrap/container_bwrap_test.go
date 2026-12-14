@@ -2,6 +2,7 @@ package bwrap
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,9 +11,93 @@ import (
 
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/engine"
+	"github.com/sdougbrown/paddock/internal/instance"
 	"github.com/sdougbrown/paddock/internal/plan"
 	"github.com/sdougbrown/paddock/internal/resolve"
 )
+
+func TestBwrapRealSharedInstance(t *testing.T) {
+	if os.Getenv("PADDOCK_BWRAP_TESTS") != "1" {
+		t.Skip("set PADDOCK_BWRAP_TESTS=1")
+	}
+	home, ws, state := t.TempDir(), t.TempDir(), t.TempDir()
+	store := instance.Store{StateRoot: state}
+	p := plan.Plan{Engine: "bwrap", Workspace: ws, Workdir: ws, Mounts: []plan.Mount{{Host: ws, Guest: ws, ReadOnly: true}}, Network: plan.Network{Policy: "none"}, Instance: &plan.InstancePlan{Key: "demo"}, Argv: []string{"sh", "-ec", `touch "$HOME/ready"; until grep -qs changed edit; do sleep .02; done; touch "$HOME/seen"; exec sleep 60`}}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	newEngine := func() *Engine { return &Engine{Home: home, StateRoot: state, cancelGrace: time.Second} }
+	var stop [4]context.CancelFunc
+	var done [4]chan struct{}
+	for i := range stop {
+		child, c := context.WithCancel(ctx)
+		stop[i] = c
+		done[i] = make(chan struct{})
+		go func() {
+			defer close(done[i])
+			code, err := newEngine().Run(child, &p, engine.Options{})
+			if err != nil || child.Err() == nil {
+				t.Errorf("worker %d exited: %d, %v", i, code, err)
+			}
+		}()
+	}
+	defer func() {
+		cancel()
+		for _, ch := range done {
+			<-ch
+		}
+	}()
+	waitHomes := func(marker string, n int) {
+		t.Helper()
+		for {
+			paths, err := filepath.Glob(filepath.Join(state, "runs", "*", "home", marker))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(paths) == n {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("waiting for %d homes with %s: %v", n, marker, paths)
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		statuses, err := store.List()
+		if err != nil || len(statuses) != 1 || statuses[0].ActiveWorkers != n {
+			t.Fatalf("want %d live: %v, %v", n, statuses, err)
+		}
+	}
+	waitHomes("ready", 4)
+	if err := os.WriteFile(filepath.Join(ws, "edit"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	waitHomes("seen", 4)
+	stop[0]()
+	<-done[0]
+	waitHomes("seen", 3)
+	for _, field := range []string{"workspace", "writable"} {
+		q := p
+		q.Argv = []string{"true"}
+		if field == "workspace" {
+			q.Workspace = t.TempDir()
+		} else {
+			q.Mounts = []plan.Mount{{Host: ws, Guest: ws}}
+			q.Instance = &plan.InstancePlan{Key: "demo", AllowSharedWrite: true}
+		}
+		_, err := newEngine().Run(ctx, &q, engine.Options{})
+		var incompatible *instance.IncompatibleError
+		if !errors.As(err, &incompatible) || !strings.Contains(err.Error(), field) {
+			t.Fatalf("%s: %v", field, err)
+		}
+	}
+	for i := 1; i < len(stop); i++ {
+		stop[i]()
+		<-done[i]
+	}
+	if _, err := os.Stat(filepath.Join(state, "instances", "demo")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("last exit: %v", err)
+	}
+}
 
 // TestBwrapReal runs a plan through real bubblewrap: workspace writes, the
 // seeded throwaway home, secrets in the child env, and no network under the

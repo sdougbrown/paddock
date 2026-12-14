@@ -44,6 +44,17 @@ func newInstanceCmd() *clicontract.Command {
 }
 
 func stopWorkers(m instance.Meta, pids []int) error {
+	if m.Container != "" && m.Engine != config.EngineBwrap {
+		e, err := newEngine(m.Engine)
+		if err != nil {
+			return err
+		}
+		stopper, ok := e.(interface{ StopContainer(string) error })
+		if !ok {
+			return errors.New("engine cannot stop containers")
+		}
+		return stopper.StopContainer(m.Container)
+	}
 	if m.Engine != config.EngineBwrap {
 		return nil
 	}

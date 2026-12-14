@@ -30,7 +30,9 @@ func NewRunName() (string, error) {
 }
 
 func CreateRunDirs(stateRoot, name string) (RunDirs, error) {
-	root := filepath.Join(stateRoot, "runs", name)
+	return createRunDirs(filepath.Join(stateRoot, "runs", name))
+}
+func createRunDirs(root string) (RunDirs, error) {
 	d := RunDirs{
 		Root:    root,
 		State:   filepath.Join(root, "state"),

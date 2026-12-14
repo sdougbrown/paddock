@@ -169,7 +169,10 @@ func (h HomeFS) prepareClaude(u User, c ClaudeHome) error {
 			return err
 		}
 	}
-	if len(c.ManagedSettings) > 0 {
+	return h.WriteManagedSettings(c.ManagedSettings)
+}
+func (h HomeFS) WriteManagedSettings(settings []byte) error {
+	if len(settings) > 0 {
 		dir := path.Dir(ManagedSettingsPath)
 		if err := os.MkdirAll(h.P(dir), 0o755); err != nil {
 			return err
@@ -177,7 +180,7 @@ func (h HomeFS) prepareClaude(u User, c ClaudeHome) error {
 		if err := os.Chmod(h.P(dir), 0o755); err != nil {
 			return err
 		}
-		if err := WriteFileAtomic(h.P(ManagedSettingsPath), c.ManagedSettings, 0o644); err != nil {
+		if err := WriteFileAtomic(h.P(ManagedSettingsPath), settings, 0o644); err != nil {
 			return fmt.Errorf("managed settings: %w", err)
 		}
 	}

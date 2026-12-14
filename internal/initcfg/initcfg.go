@@ -17,6 +17,11 @@ const Version = 1
 const (
 	BinDir              = "/opt/paddock" // ro mount holding the paddock-init binary
 	InitPath            = "/opt/paddock/paddock-init"
+	WorkersDir          = "/run/paddock-workers"
+	WorkersReadyName    = ".ready"
+	HoldRole            = "__hold"
+	ExecRole            = "__exec"
+	SignalRole          = "__signal"
 	StateDir            = "/run/paddock" // ro mount: init.json, seed/ and home-overlay/
 	ConfigPath          = "/run/paddock/init.json"
 	SeedDir             = "/run/paddock/seed"
@@ -99,10 +104,10 @@ type Mount struct {
 }
 
 // Reserved reports whether guest path p equals or lies under a guest
-// directory paddock manages (BinDir, StateDir, SecretsDir, LogDir).
+// directory paddock manages (BinDir, StateDir, SecretsDir, LogDir, WorkersDir).
 func Reserved(p string) bool {
 	p = path.Clean(p)
-	for _, d := range []string{BinDir, StateDir, SecretsDir, LogDir} {
+	for _, d := range []string{BinDir, StateDir, SecretsDir, LogDir, WorkersDir} {
 		if p == d || strings.HasPrefix(p, d+"/") {
 			return true
 		}

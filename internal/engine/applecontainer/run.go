@@ -107,21 +107,8 @@ func (e *Engine) containerOps() runstage.ContainerOps {
 		Watchdog: func(name string, dirs runstage.RunDirs) (runstage.Finisher, error) {
 			return e.startWatchdog(name, dirs)
 		},
-		Argv: func(s runstage.ContainerArgv) []string {
-			// ContainerRun execs argv[0], so the binary leads the vector.
-			return append([]string{e.bin()}, runArgv(runSpec{
-				Name:       s.Name,
-				TTY:        s.TTY,
-				CPUs:       s.CPUs,
-				Memory:     s.Memory,
-				Mounts:     s.Mounts,
-				Workdir:    s.Workdir,
-				Env:        s.Env,
-				Entrypoint: s.Entrypoint,
-				Image:      s.Image,
-				Args:       s.Args,
-			})...)
-		},
+		ExecArgv: e.execArgv,
+		Argv:     func(s runstage.ContainerArgv) []string { return append([]string{e.bin()}, runArgv(s)...) },
 	}
 }
 
@@ -160,6 +147,13 @@ func stopArgs(name string, grace int) []string {
 // cliTimeout plus the grace.
 func stopTimeout(grace int) time.Duration {
 	return cliTimeout + time.Duration(grace)*time.Second
+}
+
+func (e *Engine) StopContainer(name string) error {
+	if err := e.defaults(); err != nil {
+		return err
+	}
+	return runstage.StopIfRunning(name, e.isRunning, e.stopContainer)
 }
 
 // stopContainer asks the container to stop, killing it after secs seconds.

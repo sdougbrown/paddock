@@ -6,26 +6,16 @@ import (
 	"github.com/sdougbrown/paddock/internal/runstage"
 )
 
-// runSpec is everything `container run` needs. It holds no secret values.
-type runSpec struct {
-	Name       string
-	TTY        bool
-	CPUs       int
-	Memory     string
-	Mounts     []runstage.GuestMount
-	Workdir    string   // guest working directory
-	Env        []string // NAME=VALUE passed with -e
-	Entrypoint string
-	Image      string
-	Args       []string // arguments after the image
+type runSpec = runstage.ContainerArgv
+
+func (e *Engine) execArgv(name string, tty bool, env, args []string) []string {
+	return runstage.ExecArgv([]string{e.bin()}, name, tty, env, args)
 }
 
 // runArgv builds the argument vector for `container run`.
 func runArgv(s runSpec) []string {
-	a := []string{"run", "--rm", "-i"}
-	if s.TTY {
-		a = append(a, "-t")
-	}
+	a := []string{"run", "--rm"}
+	a = runstage.RunIO(a, s)
 	a = append(a, "--init", "--name", s.Name,
 		"--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW")
 	if s.CPUs > 0 {

@@ -1,6 +1,6 @@
 # Configuration reference
 
-A profile controls what a command can access. A project spec supplies the image layers, environment, and named egress sets that the profile can select. Use [the walkthrough](profiles.md) to build a profile and spec before using this page as a reference.
+A profile controls what a command can access. A project spec supplies the image layers, environment, and named egress sets that the profile can select. Use [the walkthrough](profiles.md) to build a profile and spec, and see [Remote placement](remote.md) for homelab SSH and Boxery examples.
 
 ## Config root and spec selection
 

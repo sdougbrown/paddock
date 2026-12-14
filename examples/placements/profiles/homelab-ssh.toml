@@ -1,0 +1,20 @@
+engine = "ssh"
+default_spec = "dev"
+project_trust = "prompt"
+
+[workspace]
+mode = "ro"
+
+[network]
+policy = "host"
+
+[remote]
+host = "grace"
+workdir_root = "/tmp/paddock-remote"
+
+[botfiles]
+source = "~/paddock/examples/botfiles"
+adapter = "poo"
+
+[instance]
+idle_ttl = "5m"

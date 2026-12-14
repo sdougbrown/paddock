@@ -14,7 +14,7 @@ PADDOCK_CONFIG_DIR="$PWD/internal/resolve/testdata/root" bin/paddock plan \
   --profile fixer --spec afresh --workspace /tmp/paddock-example -- claude
 ```
 
-The fixture profile mounts the `repo` subdirectory read-only. The command prints JSON; it does not run Claude. For your own configuration, start with the [profile walkthrough](docs/profiles.md) and use the [configuration reference](docs/config.md) for all keys and defaults. Read [Security](SECURITY.md) for the threat model and residual risks.
+The fixture profile mounts the `repo` subdirectory read-only. The command prints JSON; it does not run Claude. For your own configuration, start with the [profile walkthrough](docs/profiles.md), use the [configuration reference](docs/config.md) for all keys and defaults, and see [Remote placement](docs/remote.md) for homelab SSH, Boxery pools, and Avenor placements. Read [Security](SECURITY.md) for the threat model and residual risks.
 
 ## Install
 

@@ -1,0 +1,17 @@
+engine = "boxery"
+default_spec = "dev"
+project_trust = "prompt"
+
+[workspace]
+mode = "rw"
+
+[network]
+policy = "host"
+
+[boxery]
+ttl = "1h"
+wait = "120s"
+
+[botfiles]
+source = "~/paddock/examples/botfiles"
+adapter = "poo"

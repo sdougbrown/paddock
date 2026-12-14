@@ -56,7 +56,7 @@ func Stage(p *plan.Plan, u initcfg.User, getenv func(string) string, tdir string
 		return Staged{}, err
 	}
 	if cfg.HomeOverlay {
-		if err := StageBotfiles(dirs, p.Botfiles); err != nil {
+		if err := StageBotfilesForHome(dirs, p.Botfiles, u.Home); err != nil {
 			return Staged{}, err
 		}
 	}

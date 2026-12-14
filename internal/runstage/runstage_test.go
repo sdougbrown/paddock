@@ -708,3 +708,65 @@ func TestBuildInitConfigExtraPathOrder(t *testing.T) {
 		t.Fatalf("env = %v", env)
 	}
 }
+
+func TestStageBotfilesManifestVariantsExpandHomeAndSkipsWorkstation(t *testing.T) {
+	src := t.TempDir()
+	for rel, body := range map[string]string{
+		"botfiles.toml": `version = 1
+
+[[shared.compose]]
+dest = ".config/tool.toml"
+sources = ["base.toml"]
+expand_home = true
+
+[variants.personal]
+files = { "a.txt" = ".personal" }
+
+[variants.cloud]
+[[variants.cloud.compose]]
+dest = ".config/tool.toml"
+sources = ["cloud.toml"]
+
+[workstation]
+files = { "host.txt" = ".host-only" }
+post_install = ["hook.sh"]
+`,
+		"base.toml":  "endpoint = \"http://grace\"\nprompt = \"{HOME}/.agents/AGENTS.md\"\n",
+		"cloud.toml": "endpoint = \"https://api.example.com\"\n",
+		"a.txt":      "personal\n",
+		"host.txt":   "secret-host\n",
+		"hook.sh":    "#!/bin/sh\necho ran > \"$BOTFILES_TARGET/hook-ran\"\n",
+	} {
+		full := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		perm := os.FileMode(0o644)
+		if rel == "hook.sh" {
+			perm = 0o755
+		}
+		if err := os.WriteFile(full, []byte(body), perm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs := RunDirs{State: t.TempDir()}
+	b := &plan.BotfilesPlan{Source: src, Manifest: true, Variants: []string{"personal", "cloud"}}
+	p := &plan.Plan{Workdir: src, Argv: []string{"true"}, Phase: plan.PhaseRun, Network: plan.Network{Policy: "none"}, Botfiles: b}
+	guest := initcfg.User{Name: "agent", UID: 1000, GID: 1000, Home: "/home/agent"}
+	if _, err := Stage(p, guest, func(string) string { return "" }, "", dirs, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	overlay := StagedHomeOverlayDir(dirs)
+	cfg, err := os.ReadFile(filepath.Join(overlay, ".config/tool.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cfg), "https://api.example.com") || !strings.Contains(string(cfg), "/home/agent/.agents/AGENTS.md") || strings.Contains(string(cfg), overlay) {
+		t.Fatalf("staged tool.toml = %s", cfg)
+	}
+	for _, forbidden := range []string{".host-only", "hook-ran"} {
+		if _, err := os.Lstat(filepath.Join(overlay, forbidden)); !os.IsNotExist(err) {
+			t.Errorf("workstation artifact %s leaked into copy overlay", forbidden)
+		}
+	}
+}

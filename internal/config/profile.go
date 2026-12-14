@@ -52,6 +52,7 @@ type ProfileBotfiles struct {
 	Adapter   string   `toml:"adapter"`
 	Harnesses []string `toml:"harnesses"`
 	Variant   string   `toml:"variant"`
+	Variants  []string `toml:"variants"`
 	SkillSets []string `toml:"skill_sets"`
 }
 
@@ -213,6 +214,14 @@ func (p *Profile) validate() error {
 		for _, name := range b.Harnesses {
 			if !ValidAdapter(name) {
 				return fmt.Errorf("botfiles.harnesses: invalid harness name %q", name)
+			}
+		}
+		if b.Variant != "" && len(b.Variants) > 0 {
+			return fmt.Errorf("botfiles: variant and variants are mutually exclusive; use variants")
+		}
+		for _, name := range b.Variants {
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("botfiles.variants: empty variant name")
 			}
 		}
 		for _, name := range b.SkillSets {

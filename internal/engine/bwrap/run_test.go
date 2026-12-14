@@ -438,3 +438,49 @@ func TestRunFailsClosedAsRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestBwrapBotfilesExpandHomeUsesWorkerHome(t *testing.T) {
+	home, ws, bot := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bot, "botfiles.toml"), []byte("version = 1\n\n[[shared.compose]]\ndest = \".config/app.json\"\nsources = [\"app.json\"]\nexpand_home = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bot, "app.json"), []byte(`{"prompt":"{HOME}/.agents/AGENTS.md"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin, dir := fakeBwrap(t)
+	e := &Engine{
+		Bin:       bin,
+		Home:      home,
+		StateRoot: filepath.Join(home, "state"),
+		hostUser: func() (initcfg.User, error) {
+			return initcfg.User{Name: "agent", UID: os.Getuid(), GID: os.Getgid(), Home: "/host/invoking/user"}, nil
+		},
+	}
+	p := testPlan(home, ws)
+	p.Env = nil
+	p.Botfiles = &plan.BotfilesPlan{Source: bot, Manifest: true}
+	if code, err := e.Run(t.Context(), p, engine.Options{}); err != nil || code != 0 {
+		t.Fatalf("Run = code %d err %v", code, err)
+	}
+	envRaw, err := os.ReadFile(filepath.Join(dir, "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workerHome string
+	for _, line := range strings.Split(string(envRaw), "\n") {
+		if v, ok := strings.CutPrefix(line, "HOME="); ok {
+			workerHome = v
+		}
+	}
+	if workerHome == "" {
+		t.Fatalf("HOME not found in bwrap env:\n%s", envRaw)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "claude-dump", ".config", "app.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(workerHome, ".agents", "AGENTS.md")
+	if !strings.Contains(string(got), want) || strings.Contains(string(got), "/host/invoking/user") {
+		t.Fatalf("staged app.json = %s; want %q without host home", got, want)
+	}
+}

@@ -5,7 +5,7 @@ go 1.26.8
 require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/sdougbrown/botfiles v0.1.0
+	github.com/sdougbrown/botfiles v0.2.0
 	github.com/sdougbrown/cli-contract v0.10.0
 	golang.org/x/net v0.30.0
 	golang.org/x/sys v0.47.0

@@ -152,11 +152,11 @@ A source holding `botfiles.toml` resolves through the manifest instead, so one p
 [botfiles]
 source = "~/.botfiles"
 harnesses = ["poo", "claude", "opencode"]
-variant = "work"
+variants = ["personal", "cloud"] # or single variant = "work"
 skill_sets = ["review"] # optional; replaces every layer's skill-set list
 ```
 
-Paddock resolves `[shared]`, then the selected harnesses in order, then the variant, and copies the result into the worker's private `$HOME`. Composed JSON (`[[*.compose]]`) is rebuilt from its declared sources as a real file; `preserve_existing` and `local_overlay` are skipped, so workers get deterministic configs. Any load or resolve error — an unknown harness, variant, or skill set — fails the run rather than installing part of the selection.
+Paddock resolves `[shared]`, then the selected harnesses in order, then each selected variant in order, and copies the result into the worker's private `$HOME`. Composed JSON and TOML (`[[*.compose]]`) are rebuilt from their declared sources as real files, expanding `{HOME}` to the worker's guest `$HOME` when `expand_home = true`; `preserve_existing`, `local_overlay`, and `[workstation]` entries or hooks are skipped so workers get deterministic, hook-free configs. Any load or resolve error — an unknown harness, variant, or skill set — fails the run rather than installing part of the selection.
 
 Variant, `skill_sets`, and multiple harnesses need `botfiles.toml`; without one, paddock keeps the `shared/` + `harnesses/<adapter>/` walk and refuses that selection.
 

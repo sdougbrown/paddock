@@ -53,7 +53,7 @@ func planFlagDecls(cmd *clicontract.Command) {
 		{Name: "profile", Kind: clicontract.String, Usage: "profile name (required)"},
 		{Name: "spec", Kind: clicontract.String, Usage: "spec ref (default: from git origin, else profile default_spec)"},
 		{Name: "workspace", Kind: clicontract.String, Usage: "workspace directory (default: current directory)"},
-		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, docker, bwrap)"},
+		{Name: "engine", Kind: clicontract.String, Usage: "sandbox engine override (apple-container, podman, docker, bwrap, ssh)"},
 	}...)
 }
 
@@ -163,6 +163,8 @@ func (e exitCodeError) Error() string { return fmt.Sprintf("exit status %d", int
 // versionResult is written by the version command.
 type versionResult struct{ version string }
 
+var exportPatchFlag = clicontract.Flag{Name: "export-patch", Kind: clicontract.String, Usage: "write remote git diff HEAD to a local patch file"}
+var exportFlag = clicontract.Flag{Name: "export", Kind: clicontract.Repeat, Usage: "copy remote-relative path into local directory (remote-rel:local-path)"}
 var adapterFlag = clicontract.Flag{Name: "adapter", Kind: clicontract.String, Usage: "harness adapter for [botfiles] (overrides profile botfiles.adapter)"}
 
 // newPlanCmd resolves a plan and prints it as JSON.
@@ -179,14 +181,16 @@ func newPlanCmd() *clicontract.Command {
 				return nil, errors.New("--profile is required")
 			}
 			o := resolve.Options{
-				Profile:   inv.Flags["profile"],
-				Spec:      inv.Flags["spec"],
-				Workspace: inv.Flags["workspace"],
-				Phase:     inv.Flags["phase"],
-				Adapter:   inv.Flags["adapter"],
-				Instance:  inv.Flags["instance"],
-				Engine:    inv.Flags["engine"],
-				Argv:      inv.Args,
+				Profile:     inv.Flags["profile"],
+				Spec:        inv.Flags["spec"],
+				Workspace:   inv.Flags["workspace"],
+				Phase:       inv.Flags["phase"],
+				Adapter:     inv.Flags["adapter"],
+				Instance:    inv.Flags["instance"],
+				ExportPatch: inv.Flags["export-patch"],
+				Exports:     inv.Repeated["export"],
+				Engine:      inv.Flags["engine"],
+				Argv:        inv.Args,
 			}
 			p, err := resolvePlan(o)
 			if err != nil {
@@ -195,7 +199,7 @@ func newPlanCmd() *clicontract.Command {
 			return p, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
+	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, exportPatchFlag, exportFlag, clicontract.Flag{Name: "phase", Kind: clicontract.String, Usage: "run or setup"})
 	planFlagDecls(cmd)
 	return cmd
 }
@@ -220,14 +224,16 @@ func newRunCmd() *clicontract.Command {
 				return nil, errors.New("--verify takes no command")
 			}
 			o := resolve.Options{
-				Profile:   inv.Flags["profile"],
-				Spec:      inv.Flags["spec"],
-				Workspace: inv.Flags["workspace"],
-				Phase:     "run",
-				Adapter:   inv.Flags["adapter"],
-				Instance:  inv.Flags["instance"],
-				Engine:    inv.Flags["engine"],
-				Argv:      inv.Args,
+				Profile:     inv.Flags["profile"],
+				Spec:        inv.Flags["spec"],
+				Workspace:   inv.Flags["workspace"],
+				Phase:       "run",
+				Adapter:     inv.Flags["adapter"],
+				Instance:    inv.Flags["instance"],
+				ExportPatch: inv.Flags["export-patch"],
+				Exports:     inv.Repeated["export"],
+				Engine:      inv.Flags["engine"],
+				Argv:        inv.Args,
 			}
 			p, err := resolvePlan(o)
 			if err != nil {
@@ -247,7 +253,7 @@ func newRunCmd() *clicontract.Command {
 			return nil, nil
 		},
 	}
-	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
+	cmd.Flags = append(cmd.Flags, instanceFlag, adapterFlag, exportPatchFlag, exportFlag, clicontract.Flag{Name: "verify", Kind: clicontract.Bool, Usage: "run the in-guest isolation checks instead of a command"})
 	planFlagDecls(cmd)
 	return cmd
 }

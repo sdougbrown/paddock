@@ -21,6 +21,11 @@ type MountSpec struct {
 // Spec is the persisted compatibility boundary. Worker inputs, including
 // environment sources and seed files, stay out of it.
 type Spec struct {
+	RemoteHost          string            `json:"remote_host,omitempty"`
+	RemoteWorkdirRoot   string            `json:"remote_workdir_root,omitempty"`
+	RemotePort          int               `json:"remote_port,omitempty"`
+	RemoteIdentityFile  string            `json:"remote_identity_file,omitempty"`
+	RemoteSSHOptions    []string          `json:"remote_ssh_options,omitempty"`
 	Profile             string            `json:"profile"`
 	Engine              string            `json:"engine"`
 	Workspace           string            `json:"workspace"`
@@ -58,6 +63,13 @@ func SpecFromPlan(p *plan.Plan) Spec {
 		return -1
 	})
 	slices.Sort(s.NetworkHosts)
+	if r := p.Remote; r != nil {
+		s.RemoteHost = r.Host
+		s.RemoteWorkdirRoot = r.WorkdirRoot
+		s.RemotePort = r.Port
+		s.RemoteIdentityFile = r.IdentityFile
+		s.RemoteSSHOptions = slices.Clone(r.SSHOptions)
+	}
 	if len(p.Claude.ManagedSettings) > 0 {
 		s.ManagedSettingsHash = fmt.Sprintf("%x", sha256.Sum256(p.Claude.ManagedSettings))
 	}
@@ -74,6 +86,9 @@ func (s Spec) Fingerprint() string {
 
 func (s Spec) Diff(o Spec) []string {
 	var d []string
+	if s.RemoteHost != o.RemoteHost || s.RemoteWorkdirRoot != o.RemoteWorkdirRoot || s.RemotePort != o.RemotePort || s.RemoteIdentityFile != o.RemoteIdentityFile || !slices.Equal(s.RemoteSSHOptions, o.RemoteSSHOptions) {
+		d = append(d, "remote")
+	}
 	if s.Engine != o.Engine {
 		d = append(d, fmt.Sprintf("engine (%q vs %q)", s.Engine, o.Engine))
 	}

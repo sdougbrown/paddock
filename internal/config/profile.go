@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sdougbrown/paddock/internal/envname"
 	"github.com/sdougbrown/paddock/internal/initcfg"
@@ -14,6 +15,7 @@ import (
 
 // Profile is a role profile: what a command may access.
 type Profile struct {
+	Remote       *ProfileRemote            `toml:"remote"`
 	Instance     ProfileInstance           `toml:"instance"`
 	ProjectTrust string                    `toml:"project_trust"`
 	Engine       string                    `toml:"engine"`
@@ -94,10 +96,13 @@ const (
 	EngineDocker         = "docker"
 	EngineBwrap          = "bwrap"
 	EngineAuto           = "auto"
+	EngineSSH            = "ssh"
 )
 
 // engines lists the concrete engine names.
-var engines = []string{EngineAppleContainer, EnginePodman, EngineDocker, EngineBwrap}
+var engines = []string{EngineAppleContainer, EnginePodman, EngineDocker, EngineBwrap, EngineSSH}
+
+func IsRemoteEngine(name string) bool { return name == EngineSSH }
 
 // Engines returns the concrete engine names, not including EngineAuto.
 func Engines() []string { return slices.Clone(engines) }
@@ -113,7 +118,32 @@ func ValidEngine(name string) bool {
 
 var memoryRe = regexp.MustCompile(`^[0-9]+[KkMmGg]$`)
 
+type ProfileRemote struct {
+	Host         string   `toml:"host"`
+	Port         int      `toml:"port"`
+	IdentityFile string   `toml:"identity_file"`
+	WorkdirRoot  string   `toml:"workdir_root"`
+	SSHOptions   []string `toml:"ssh_options"`
+}
+
 func (p *Profile) validate() error {
+	if r := p.Remote; r != nil {
+		invalid := func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) }
+		if r.Host == "" || strings.HasPrefix(r.Host, "-") || strings.IndexFunc(r.Host, invalid) >= 0 {
+			return fmt.Errorf("[remote] host is required and must not start with - or contain whitespace")
+		}
+		if r.Port < 0 || r.Port > 65535 {
+			return fmt.Errorf("remote.port must be between 0 and 65535")
+		}
+		if s := r.WorkdirRoot; s != "" && (!strings.HasPrefix(s, "/") || slices.Contains(strings.Split(s, "/"), "..") || strings.Contains(s, ":") || strings.IndexFunc(s, invalid) >= 0) {
+			return fmt.Errorf("remote.workdir_root must be absolute without traversal, colon or whitespace")
+		}
+		for _, opt := range r.SSHOptions {
+			if strings.TrimSpace(opt) == "" || strings.HasPrefix(opt, "-") || strings.ContainsAny(opt, "\x00\n\r") {
+				return fmt.Errorf("invalid remote.ssh_options entry")
+			}
+		}
+	}
 	if ttl := p.Instance.IdleTTL; ttl != "" {
 		if d, err := time.ParseDuration(ttl); err != nil || d < 0 {
 			return fmt.Errorf("instance.idle_ttl: expected a non-negative duration, got %q", ttl)
@@ -213,14 +243,17 @@ func validateSetNames(key string, names []string) error {
 // allowlist and on limits. The config layer and the engine's own Run both
 // call it, covering plans built outside resolve.
 func CheckEngineCapabilities(engine, policy string, limits Limits) error {
-	if engine != EngineBwrap {
+	if engine == EngineSSH && policy != "" && policy != initcfg.PolicyHost {
+		return fmt.Errorf("ssh supports only network.policy = host")
+	}
+	if engine != EngineBwrap && engine != EngineSSH {
 		return nil
 	}
 	if policy == initcfg.PolicyAllowlist {
 		return fmt.Errorf("the bwrap engine cannot enforce an egress allowlist; use \"host\" or \"none\"")
 	}
 	if limits.CPUs != 0 || limits.Memory != "" {
-		return fmt.Errorf("the bwrap engine cannot enforce cpu or memory limits; remove them or use a container engine")
+		return fmt.Errorf("the %s engine cannot enforce cpu or memory limits; remove them or use a container engine", engine)
 	}
 	return nil
 }

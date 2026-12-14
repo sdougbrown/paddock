@@ -1,0 +1,29 @@
+{
+  "launch_wrappers": [
+    {
+      "id": "local-review",
+      "description": "Local read-only container review worker (node default engine)",
+      "argv": ["paddock", "run", "--profile", "local-review", "--"]
+    },
+    {
+      "id": "homelab-ssh",
+      "description": "Read-only review worker synced to a homelab SSH host",
+      "argv": ["paddock", "run", "--profile", "homelab-ssh", "--"]
+    },
+    {
+      "id": "homelab-dev",
+      "description": "Writable worker synced to a homelab SSH host (export patch explicitly)",
+      "argv": ["paddock", "run", "--profile", "homelab-dev", "--"]
+    },
+    {
+      "id": "boxery-review",
+      "description": "Read-only review worker on an exclusive leased Boxery pool VM",
+      "argv": ["paddock", "run", "--profile", "boxery-review", "--"]
+    },
+    {
+      "id": "boxery-dev",
+      "description": "Writable worker on a disposable Boxery pool VM (export patch before release)",
+      "argv": ["paddock", "run", "--profile", "boxery-dev", "--"]
+    }
+  ]
+}

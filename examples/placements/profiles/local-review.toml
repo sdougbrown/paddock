@@ -1,0 +1,16 @@
+engine = "auto"
+default_spec = "dev"
+project_trust = "prompt"
+
+[workspace]
+mode = "ro"
+
+[network]
+policy = "none"
+
+[botfiles]
+source = "~/paddock/examples/botfiles"
+adapter = "poo"
+
+[instance]
+idle_ttl = "5m"

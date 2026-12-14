@@ -1,0 +1,17 @@
+engine = "ssh"
+default_spec = "dev"
+project_trust = "prompt"
+
+[workspace]
+mode = "rw"
+
+[network]
+policy = "host"
+
+[remote]
+host = "grace"
+workdir_root = "/tmp/paddock-remote"
+
+[botfiles]
+source = "~/paddock/examples/botfiles"
+adapter = "poo"

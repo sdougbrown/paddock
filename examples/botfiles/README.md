@@ -36,6 +36,27 @@ paddock run --profile portable --adapter opencode -- opencode debug config --sta
 
 Paddock copies `shared/` and the selected adapter's files into the worker's disposable home, then runs the command directly. No Python installer or read-only Botfiles mount is needed. Omit `adapter` to copy only `shared/`; `--adapter` overrides the profile for one run. This profile is offline and mounts the workspace read-only; it uses the host toolchain through bubblewrap. Container images need the chosen harness installed separately.
 
+## Use a `botfiles.toml` manifest
+
+A directory with a `botfiles.toml` at its root installs several harnesses, a variant, and a narrowed skill set in one run, and puts the harness CLIs on `PATH` for you:
+
+```toml
+[botfiles]
+source = "~/.botfiles"
+harnesses = ["poo", "claude", "opencode"]
+variant = "work"
+skill_sets = ["review"] # optional, replaces every layer's skill-set list
+```
+
+```sh
+paddock run --profile portable -- poo prompt
+paddock run --profile portable --adapter claude -- claude -p "summarize this repo"
+```
+
+Paddock resolves `[shared]`, then each selected harness in order, then the variant, and copies the result into the worker's disposable home. Composed JSON is rebuilt from its declared sources, so `preserve_existing` and `local_overlay` are skipped and every worker gets the same clean config. The manifest's `[tools]`, harness `tools`, and variant `tools` tables merge into a mise document that Paddock installs into `~/.cache/paddock/agent-tools/` and prepends to `PATH`, so `poo`, `claude`, `opencode`, and `rg` are there without a custom image. That cache is separate from a project's own toolchain, so changing a project's Node version never reinstalls the agent CLIs.
+
+`variant`, `skill_sets`, and more than one harness need `botfiles.toml`. Without one, Paddock keeps the `shared/` + `harnesses/<adapter>/` walk shown above.
+
 ## Reuse a tool across disposable homes
 
 For automatic preparation and concurrent launches, see [Prepared tools](../prepared-tools/README.md). The manual recipe below uses only Paddock and mise.

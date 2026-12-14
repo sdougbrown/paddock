@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/sdougbrown/botfiles"
+
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
@@ -17,8 +19,20 @@ func StagedHomeOverlayDir(dirs RunDirs) string {
 	return filepath.Join(dirs.State, filepath.Base(initcfg.HomeOverlayDir))
 }
 
-// StageBotfiles copies the selected trees into a private, portable home overlay.
+// StageBotfiles builds the selected trees in a private, portable home overlay.
+//
+// A manifest plan resolves through botfiles.toml and applies in copy mode, so
+// the overlay is stateless: composed JSON is rebuilt from the manifest's
+// sources and never reads the host target or a local overlay. A legacy plan
+// copies shared/ and harnesses/<adapter>/ directly.
 func StageBotfiles(dirs RunDirs, b *plan.BotfilesPlan) error {
+	overlay := StagedHomeOverlayDir(dirs)
+	if b.Manifest {
+		if err := stageBotfilesManifest(overlay, b); err != nil {
+			return fmt.Errorf("botfiles: %w", err)
+		}
+		return nil
+	}
 	roots := []string{filepath.Join(b.Source, "shared")}
 	if b.Adapter != "" {
 		if !config.ValidAdapter(b.Adapter) {
@@ -34,10 +48,37 @@ func StageBotfiles(dirs RunDirs, b *plan.BotfilesPlan) error {
 		}
 		roots = append(roots, filepath.Join(harnesses, b.Adapter))
 	}
-
-	overlay := StagedHomeOverlayDir(dirs)
-	if err := os.Mkdir(overlay, 0o700); err != nil {
+	if err := copyOverlayTrees(overlay, roots); err != nil {
 		return fmt.Errorf("botfiles: %w", err)
+	}
+	return nil
+}
+
+// stageBotfilesManifest loads the manifest again and applies the plan's
+// selection to overlay. Load and Resolve are pure reads, so resolving twice
+// (at plan time and here) cannot disagree.
+func stageBotfilesManifest(overlay string, b *plan.BotfilesPlan) error {
+	manifest, err := botfiles.Load(b.Source)
+	if err != nil {
+		return err
+	}
+	res, err := manifest.Resolve(botfiles.Select{Harnesses: b.Harnesses, Variant: b.Variant, SkillSetsOverride: b.SkillSets})
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(overlay, 0o700); err != nil {
+		return err
+	}
+	_, err = res.Apply(overlay, botfiles.ModeCopy, botfiles.ApplyOptions{})
+	return err
+}
+
+// copyOverlayTrees copies each root tree into overlay. Source trees may hold
+// only directories and regular files; two roots may not write the same
+// destination. Directories and executables land 0700, other files 0600.
+func copyOverlayTrees(overlay string, roots []string) error {
+	if err := os.Mkdir(overlay, 0o700); err != nil {
+		return err
 	}
 	for _, root := range roots {
 		err := filepath.WalkDir(root, func(src string, d fs.DirEntry, err error) error {
@@ -77,7 +118,7 @@ func StageBotfiles(dirs RunDirs, b *plan.BotfilesPlan) error {
 			return initcfg.WriteFileAtomic(dst, data, 0o600|st.Mode()&0o100)
 		})
 		if err != nil {
-			return fmt.Errorf("botfiles: %w", err)
+			return err
 		}
 	}
 	return nil

@@ -564,3 +564,147 @@ func TestSignalQueueKeepsLaterSignalsBehindAFailure(t *testing.T) {
 		t.Errorf("queue = %v, want %v", q, want)
 	}
 }
+
+// manifestBotfiles writes a botfiles source whose manifest composes a JSON
+// target and installs shared skills, a harness skill tree, and a variant file.
+func manifestBotfiles(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"botfiles.toml": `version = 1
+
+[shared]
+skills_dir = ".agents/skills"
+skill_sets = ["core"]
+files = { "rules/AGENTS.md" = ".agents/AGENTS.md" }
+
+[skill_sets]
+core = ["alpha"]
+
+[harnesses.claude]
+skills_dir = ".claude/skills"
+skill_sets = ["core"]
+files = { "rules/AGENTS.md" = ".claude/CLAUDE.md" }
+
+[[harnesses.claude.compose]]
+dest = ".claude/settings.json"
+preserve_existing = true
+local_overlay = "local/cc-settings.json"
+sources = ["harnesses/claude/settings.json"]
+union = ["permissions.additionalDirectories"]
+
+[variants.work]
+files = { "assignments/work/roster.json" = ".config/avenor/roster.json" }
+`,
+		"rules/AGENTS.md":                "shared rules\n",
+		"skills/alpha/SKILL.md":          "alpha\n",
+		"harnesses/claude/settings.json": `{"permissions":{"additionalDirectories":["/w"],"deny":["x"]}}`,
+		"assignments/work/roster.json":   `{"roster":1}`,
+	}
+	for rel, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestStageBotfilesManifest(t *testing.T) {
+	src := manifestBotfiles(t)
+	dirs := RunDirs{State: t.TempDir()}
+	b := &plan.BotfilesPlan{Source: src, Manifest: true, Harnesses: []string{"claude"}, Adapter: "claude", Variant: "work"}
+	p := &plan.Plan{Workdir: src, Argv: []string{"claude"}, Phase: plan.PhaseRun, Network: plan.Network{Policy: "none"}, Botfiles: b}
+	st, err := Stage(p, testUser, func(string) string { return "" }, "", dirs, nil, false)
+	if err != nil || !st.Cfg.HomeOverlay {
+		t.Fatalf("stage: %+v, %v", st, err)
+	}
+	root := StagedHomeOverlayDir(dirs)
+	for name, body := range map[string]string{
+		".agents/AGENTS.md":             "shared rules\n",
+		".agents/skills/alpha/SKILL.md": "alpha\n",
+		".claude/CLAUDE.md":             "shared rules\n",
+		".claude/skills/alpha/SKILL.md": "alpha\n",
+		".config/avenor/roster.json":    `{"roster":1}`,
+	} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil || string(got) != body {
+			t.Errorf("%s = %q, %v", name, got, err)
+		}
+	}
+	// Copy mode is stateless: composed JSON is rebuilt from sources alone, so
+	// preserve_existing has nothing to preserve and local_overlay is skipped.
+	composed, err := os.ReadFile(filepath.Join(root, ".claude/settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/w\"\n    ],\n    \"deny\": [\n      \"x\"\n    ]\n  }\n}\n"
+	if string(composed) != want {
+		t.Errorf("composed = %s, want %s", composed, want)
+	}
+	if fi, err := os.Stat(filepath.Join(root, ".claude/settings.json")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("composed mode: %v %v", fi, err)
+	}
+}
+
+func TestStageBotfilesManifestIgnoresHostState(t *testing.T) {
+	src := manifestBotfiles(t)
+	// A host overlay and a pre-existing composed target would both change the
+	// result in link mode. Copy mode must read neither.
+	if err := os.MkdirAll(filepath.Join(src, "local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "local/cc-settings.json"), []byte(`{"permissions":{"additionalDirectories":["/host-overlay"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := RunDirs{State: t.TempDir()}
+	b := &plan.BotfilesPlan{Source: src, Manifest: true, Harnesses: []string{"claude"}}
+	p := &plan.Plan{Workdir: src, Argv: []string{"claude"}, Phase: plan.PhaseRun, Network: plan.Network{Policy: "none"}, Botfiles: b}
+	if _, err := Stage(p, testUser, func(string) string { return "" }, "", first, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	composed, err := os.ReadFile(filepath.Join(StagedHomeOverlayDir(first), ".claude/settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(composed), "host-overlay") {
+		t.Errorf("copy mode applied the host overlay: %s", composed)
+	}
+	// A second staging from the same source lands on the same bytes.
+	second := RunDirs{State: t.TempDir()}
+	if _, err := Stage(p, testUser, func(string) string { return "" }, "", second, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.ReadFile(filepath.Join(StagedHomeOverlayDir(second), ".claude/settings.json"))
+	if err != nil || string(again) != string(composed) {
+		t.Errorf("second stage differs: %s %v", again, err)
+	}
+}
+
+func TestBuildInitConfigExtraPathOrder(t *testing.T) {
+	p := &plan.Plan{
+		Workspace: "/w", Workdir: "/w", Argv: []string{"poo"},
+		Network:    plan.Network{Policy: initcfg.PolicyNone},
+		AgentTools: &plan.ToolsPlan{BinPaths: []string{"/var/cache/paddock/agent-tools/data/bin", "/shared/bin"}},
+		Tools:      &plan.ToolsPlan{BinPaths: []string{"/var/cache/paddock/tools/data/bin", "/shared/bin"}},
+	}
+	cfg, err := BuildInitConfig(p, InitInput{User: testUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/var/cache/paddock/agent-tools/data/bin", "/shared/bin", "/var/cache/paddock/tools/data/bin"}
+	if !slices.Equal(cfg.ExtraPath, want) {
+		t.Fatalf("extra path = %v, want %v", cfg.ExtraPath, want)
+	}
+	env, err := initcfg.AgentEnv([]string{"PATH=/usr/bin"}, testUser, nil, nil, cfg.ExtraPath...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bins := strings.Join(want, ":")
+	if !slices.Contains(env, "PATH="+bins+":/usr/bin") {
+		t.Fatalf("env = %v", env)
+	}
+}

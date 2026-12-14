@@ -80,7 +80,7 @@ func TestInstanceFingerprint(t *testing.T) {
 		"workspace": func(p *plan.Plan) { p.Workspace = "/other" }, "engine": func(p *plan.Plan) { p.Engine = "bwrap" },
 		"mounts": func(p *plan.Plan) { p.Mounts[0].Host = "/other" }, "writable": func(p *plan.Plan) { p.Mounts[0].ReadOnly = false },
 		"network": func(p *plan.Plan) { p.Network.Policy = "none" }, "limits": func(p *plan.Plan) { p.Limits.CPUs = 2 },
-		"tools": func(p *plan.Plan) { p.Tools = &plan.ToolsPlan{Hash: "new"} }, "claude": func(p *plan.Plan) { p.Claude.ManagedSettings = []byte(`{}`) },
+		"tools": func(p *plan.Plan) { p.Tools = &plan.ToolsPlan{Hash: "new"} }, "agent tools": func(p *plan.Plan) { p.AgentTools = &plan.ToolsPlan{Hash: "new"} }, "claude": func(p *plan.Plan) { p.Claude.ManagedSettings = []byte(`{}`) },
 		"image": func(p *plan.Plan) { p.Image.Layers = []plan.ImageLayer{{Spec: "x"}} }, "profile": func(p *plan.Plan) { p.Profile = "new" },
 	} {
 		q := p

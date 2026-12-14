@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -473,7 +474,7 @@ func TestResolveBotfiles(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("Resolve = %v, want %q", err, tc.wantErr)
 				}
-			} else if err != nil || p.Botfiles == nil || *p.Botfiles != (plan.BotfilesPlan{Source: real, Adapter: tc.adapter}) {
+			} else if err != nil || p.Botfiles == nil || !reflect.DeepEqual(*p.Botfiles, plan.BotfilesPlan{Source: real, Adapter: tc.adapter}) {
 				t.Fatalf("Resolve = %+v, %v; want Botfiles source %q adapter %q", p, err, real, tc.adapter)
 			}
 		})

@@ -23,10 +23,25 @@ func binPaths(dir, guest string) ([]string, error) {
 	return runstage.ToolBinPaths(b, guest)
 }
 
-// EnsureTools installs once per target and mise config. A warm cache needs
-// neither setup network access nor a mise executable.
+// EnsureTools installs every tool cache a plan carries: the operator's
+// botfiles agent toolchain and the project's toolchain, each once per target
+// and mise config. A warm cache needs neither setup network access nor a mise
+// executable, and the two caches invalidate independently.
 func EnsureTools(ctx context.Context, eng engine.Engine, p *plan.Plan, stderr io.Writer) error {
-	t := p.Tools
+	for _, t := range []*plan.ToolsPlan{p.AgentTools, p.Tools} {
+		if t == nil {
+			continue
+		}
+		if err := ensureToolSet(ctx, eng, p, t, stderr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureToolSet installs one tool cache and mounts it read-only at its guest
+// path, recording the resulting bin paths on t.
+func ensureToolSet(ctx context.Context, eng engine.Engine, p *plan.Plan, t *plan.ToolsPlan, stderr io.Writer) error {
 	root := t.CacheHost
 	marker := filepath.Join(root, ".complete")
 	attach := func(bins []string) {
@@ -58,7 +73,7 @@ func EnsureTools(ctx context.Context, eng engine.Engine, p *plan.Plan, stderr io
 	if hit() {
 		return nil
 	}
-	net, err := runstage.ToolNetwork(p)
+	net, err := runstage.ToolNetwork(p, t)
 	if err != nil {
 		return err
 	}
@@ -85,7 +100,7 @@ func EnsureTools(ctx context.Context, eng engine.Engine, p *plan.Plan, stderr io
 	}
 	install := &plan.Plan{Profile: p.Profile, Engine: p.Engine, Image: p.Image, Limits: p.Limits, Network: net, Phase: plan.PhaseSetup,
 		Workspace: build, Workdir: build, Mounts: []plan.Mount{{Host: tmp, Guest: build}}, Argv: []string{"sh", "-ec", runstage.InstallTools, "sh", build}}
-	fmt.Fprintf(stderr, "paddock: installing mise tools for %s\n", t.Target)
+	fmt.Fprintf(stderr, "paddock: installing mise tools for %s into %s\n", t.Target, t.CacheGuest)
 	code, err := eng.Run(ctx, install, engine.Options{})
 	if err != nil {
 		return err

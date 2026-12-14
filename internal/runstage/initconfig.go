@@ -52,6 +52,23 @@ func SplitEnv(env []plan.EnvVar) (literals, secretRefs []plan.EnvVar) {
 	return literals, secretRefs
 }
 
+// appendUniquePaths appends the paths in add that dst does not already hold,
+// keeping dst's order.
+func appendUniquePaths(dst, add []string) []string {
+	seen := make(map[string]bool, len(dst)+len(add))
+	for _, p := range dst {
+		seen[p] = true
+	}
+	for _, p := range add {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		dst = append(dst, p)
+	}
+	return dst
+}
+
 // BuildInitConfig assembles the init config for p. Literal env values go into
 // Env, with the passthrough variables added only where the plan does not set
 // the same name; any file or env source makes Secrets point at secrets.env.
@@ -78,8 +95,12 @@ func BuildInitConfig(p *plan.Plan, in InitInput) (*initcfg.Config, error) {
 			ErrorLog:  initcfg.LogDir + "/" + initcfg.ErrorLogName,
 		},
 	}
-	if p.Tools != nil {
-		cfg.ExtraPath = p.Tools.BinPaths
+	// The agent toolchain goes first so an operator's harness binaries win over
+	// a project toolchain of the same name, and both stay on PATH.
+	for _, t := range []*plan.ToolsPlan{p.AgentTools, p.Tools} {
+		if t != nil {
+			cfg.ExtraPath = appendUniquePaths(cfg.ExtraPath, t.BinPaths)
+		}
 	}
 	literals, secretRefs := SplitEnv(p.Env)
 	if len(secretRefs) > 0 {

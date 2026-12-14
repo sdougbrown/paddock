@@ -41,9 +41,18 @@ func ValidInstanceKey(key string) bool {
 	return len(key) <= 64 && nameRe.MatchString(key) && !strings.Contains(key, "..")
 }
 
+// ProfileBotfiles selects what a botfiles source installs.
+//
+// A source holding botfiles.toml resolves through the botfiles manifest:
+// Harnesses, Variant, and SkillSets narrow the manifest's layers. A source
+// without a manifest keeps the legacy directory walk (shared/ plus
+// harnesses/<adapter>/), where only Adapter applies.
 type ProfileBotfiles struct {
-	Source  string `toml:"source"`
-	Adapter string `toml:"adapter"`
+	Source    string   `toml:"source"`
+	Adapter   string   `toml:"adapter"`
+	Harnesses []string `toml:"harnesses"`
+	Variant   string   `toml:"variant"`
+	SkillSets []string `toml:"skill_sets"`
 }
 
 // ValidAdapter reports whether name is a single Botfiles adapter name.
@@ -195,8 +204,21 @@ func (p *Profile) validate() error {
 		if b.Source == "" {
 			return fmt.Errorf("botfiles.source: required")
 		}
+		if b.Adapter != "" && len(b.Harnesses) > 0 {
+			return fmt.Errorf("botfiles: adapter and harnesses are mutually exclusive; use harnesses")
+		}
 		if b.Adapter != "" && !ValidAdapter(b.Adapter) {
 			return fmt.Errorf("botfiles.adapter: invalid adapter name")
+		}
+		for _, name := range b.Harnesses {
+			if !ValidAdapter(name) {
+				return fmt.Errorf("botfiles.harnesses: invalid harness name %q", name)
+			}
+		}
+		for _, name := range b.SkillSets {
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("botfiles.skill_sets: empty skill set name")
+			}
 		}
 	}
 	if p.Engine != "" && !ValidEngine(p.Engine) {

@@ -85,10 +85,16 @@ func (e Engine) Run(ctx context.Context, p *plan.Plan, o engine.Options) (code i
 		return 1, errors.New("ssh requires a single workspace mount")
 	}
 	if p.Tools != nil {
-		if err = h.tools(ctx, p, id, sigs); err != nil {
+		if err = h.installTools(ctx, p, &p.Tools, "cache/tools", id+"-tools", id, sigs); err != nil {
 			return 1, err
 		}
 		spec.ToolsHash = p.Tools.Hash
+	}
+	if p.AgentTools != nil {
+		if err = h.installTools(ctx, p, &p.AgentTools, "cache/agent-tools", id+"-agent-tools", id, sigs); err != nil {
+			return 1, err
+		}
+		spec.AgentToolsHash = p.AgentTools.Hash
 	}
 	base, name := path.Join(p.Remote.WorkdirRoot, id), id
 	var sha string

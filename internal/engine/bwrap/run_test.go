@@ -453,7 +453,7 @@ func TestBwrapBotfilesExpandHomeUsesWorkerHome(t *testing.T) {
 		Home:      home,
 		StateRoot: filepath.Join(home, "state"),
 		hostUser: func() (initcfg.User, error) {
-			return initcfg.User{Name: "agent", UID: 1000, GID: 1000, Home: "/host/invoking/user"}, nil
+			return initcfg.User{Name: "agent", UID: os.Getuid(), GID: os.Getgid(), Home: "/host/invoking/user"}, nil
 		},
 	}
 	p := testPlan(home, ws)

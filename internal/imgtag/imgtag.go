@@ -71,6 +71,10 @@ func writeField(h io.Writer, label string, b []byte) {
 	h.Write(b)
 }
 
+// ProjectBaseTag is the image tag a workspace Dockerfile builds to before the
+// embedded paddock/base layer builds on it.
+func ProjectBaseTag(hash string) string { return "paddock/project-base:" + hash[:12] }
+
 // LayerTag is the image tag for a spec layer:
 // paddock/<lowercased spec with "/" as "-">-<ref8>:<hash12>, where ref8 is the
 // first 8 hex digits of the sha256 of the spec ref as given. The digest keeps

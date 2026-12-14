@@ -18,7 +18,10 @@ type projectMerge struct {
 	setup    Setup
 }
 
+// mergeProject folds a workspace manifest into the plan. source names the
+// manifest in messages: paddock.toml, or the devcontainer path.
 func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c *config.Project) (projectMerge, error) {
+	source := c.Source()
 	out := projectMerge{
 		readonly: append([]string(nil), c.Workspace.Readonly...),
 		env:      map[string]string{},
@@ -28,18 +31,18 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 		_, profile := prof.Env[name]
 		_, spec := m.Env[name]
 		if profile || spec {
-			return out, fmt.Errorf("paddock.toml: env.%s already defined by profile or spec", name)
+			return out, fmt.Errorf("%s: env.%s already defined by profile or spec", source, name)
 		}
 		out.env[name] = c.Env[name]
 	}
-	if err := mergeSetup(&out.setup, c.Setup, "paddock.toml"); err != nil {
+	if err := mergeSetup(&out.setup, c.Setup, source); err != nil {
 		return out, err
 	}
 	digest, err := trust.Hash(c)
 	if err != nil {
 		return out, err
 	}
-	pr := &plan.ProjectPlan{Manifest: filepath.Join(p.Workspace, "paddock.toml"), Digest: digest, Policy: prof.ProjectTrust, Summary: trust.Summary(c)}
+	pr := &plan.ProjectPlan{Manifest: filepath.Join(p.Workspace, source), Source: source, Digest: digest, Policy: prof.ProjectTrust, Summary: trust.Summary(c)}
 	p.Project = pr
 	switch pr.Policy {
 	case "auto":
@@ -49,6 +52,10 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 		if err != nil {
 			return out, err
 		}
+	}
+	p.Image.Base = c.BaseImage
+	if b := c.Build; b != nil {
+		p.Image.BaseBuild = &plan.BaseBuild{Dockerfile: b.Dockerfile, Context: b.Context}
 	}
 	if p.Engine == config.EngineBoxery || c.Mise == "" && len(c.Tools) == 0 {
 		return out, nil

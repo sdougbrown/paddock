@@ -119,6 +119,9 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 			return nil, err
 		}
 	}
+	if err := checkSetupCachePairing(ref, project, proj.setup); err != nil {
+		return nil, err
+	}
 	p.SpecChain = []string{}
 	for _, ls := range chain {
 		p.SpecChain = append(p.SpecChain, ls.Ref)
@@ -716,6 +719,35 @@ func underReadonlyMount(mounts []plan.Mount, p string) bool {
 		}
 	}
 	return true
+}
+
+// checkSetupCachePairing rejects a setup that sets one of cache_dir and
+// cache_key without the other, in either phase. It names the manifest that
+// supplied the unmatched field, since a project may pair its own field with a
+// spec's.
+func checkSetupCachePairing(ref string, project *config.Project, s Setup) error {
+	if (s.CacheDir == "") == (s.CacheKey == "") {
+		return nil
+	}
+	setKey := "setup.cache_dir"
+	if s.CacheDir == "" {
+		setKey = "setup.cache_key"
+	}
+	source := fmt.Sprintf("spec %q", ref)
+	if project != nil && (project.Setup.CacheDir == s.CacheDir || project.Setup.CacheKey == s.CacheKey) && projectFieldSet(project, setKey) {
+		source = project.Source()
+	}
+	return fmt.Errorf("%s: setup.cache_dir and setup.cache_key must be set together", source)
+}
+
+// projectFieldSet reports whether the project itself sets the named setup key.
+func projectFieldSet(p *config.Project, key string) bool {
+	switch key {
+	case "setup.cache_dir":
+		return p.Setup.CacheDir != ""
+	default:
+		return p.Setup.CacheKey != ""
+	}
 }
 
 func setupPlan(ref string, s Setup) (*plan.SetupPlan, error) {

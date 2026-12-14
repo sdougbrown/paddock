@@ -26,7 +26,7 @@ func (h *host) tools(ctx context.Context, p *plan.Plan, id string, sigs <-chan o
 		return err
 	}
 	if code != 0 {
-		net, err := runstage.ToolNetwork(p)
+		net, err := runstage.ToolNetwork(p, &t)
 		if err != nil {
 			return err
 		}

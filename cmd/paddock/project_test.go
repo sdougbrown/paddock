@@ -283,3 +283,131 @@ func TestToolCacheFailures(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentAndProjectToolCaches pins the split: one plan carrying both an
+// operator agent toolchain and a project toolchain installs each into its own
+// cache, mounts each read-only at its own guest path, and warms independently.
+func TestAgentAndProjectToolCaches(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "mise"), `#!/bin/sh
+set -eu
+case "$3" in
+install)
+ mkdir -p "$MISE_DATA_DIR/bin"
+ name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$MISE_TRUSTED_CONFIG_PATHS/mise.toml")
+ printf '%s\n' "$name" > "$MISE_DATA_DIR/installed"
+ ln -sf "$MISE_DATA_DIR/installed" "$MISE_DATA_DIR/bin/$name";;
+bin-paths) echo "$MISE_DATA_DIR/bin";;
+*) exit 3;;
+esac`)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	agentRoot := filepath.Join(dir, "agent-tools", "linux-arm64", "a")
+	projectRoot := filepath.Join(dir, "tools", "linux-arm64", "p")
+	makePlan := func() *plan.Plan {
+		return &plan.Plan{Engine: "bwrap", Workdir: dir, Argv: []string{"true"},
+			Network:    plan.Network{Policy: "allowlist", Hosts: []string{"run.test"}},
+			AgentTools: &plan.ToolsPlan{Hash: "a", Target: "linux-arm64", CacheHost: agentRoot, CacheGuest: agentRoot, MiseTOML: []byte("name = \"poo\"\n"), Network: plan.Network{Policy: "allowlist", Hosts: []string{"setup.test"}}},
+			Tools:      &plan.ToolsPlan{Hash: "p", Target: "linux-arm64", CacheHost: projectRoot, CacheGuest: projectRoot, MiseTOML: []byte("name = \"node\"\n"), Network: plan.Network{Policy: "allowlist", Hosts: []string{"setup.test"}}}}
+	}
+	e := new(toolEngine)
+	p := makePlan()
+	if err := EnsureTools(t.Context(), e, p, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if e.calls.Load() != 2 {
+		t.Fatalf("install count = %d, want 2", e.calls.Load())
+	}
+	if len(p.AgentTools.BinPaths) != 1 || p.AgentTools.BinPaths[0] != agentRoot+"/bin" {
+		t.Errorf("agent bin paths = %v", p.AgentTools.BinPaths)
+	}
+	if len(p.Tools.BinPaths) != 1 || p.Tools.BinPaths[0] != projectRoot+"/bin" {
+		t.Errorf("project bin paths = %v", p.Tools.BinPaths)
+	}
+	mounted := map[string]bool{}
+	for _, m := range p.Mounts {
+		if !m.ReadOnly {
+			t.Errorf("mount %+v is writable", m)
+		}
+		mounted[m.Guest] = true
+	}
+	if !mounted[agentRoot] || !mounted[projectRoot] {
+		t.Fatalf("mounts = %+v", p.Mounts)
+	}
+	cfg, err := runstage.BuildInitConfig(p, runstage.InitInput{User: initcfg.User{Name: "user", UID: 501, GID: 20, Home: "/home/user"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.ExtraPath, []string{agentRoot + "/bin", projectRoot + "/bin"}) {
+		t.Fatalf("extra path = %v", cfg.ExtraPath)
+	}
+	// Each cache holds only the tool its own mise document named.
+	for root, name := range map[string]string{agentRoot: "poo", projectRoot: "node"} {
+		got, err := os.ReadFile(filepath.Join(root, "data", "installed"))
+		if err != nil || string(got) != name+"\n" {
+			t.Errorf("%s installed %q, %v; want %q", root, got, err, name)
+		}
+	}
+
+	// A warm agent cache with a cold project cache installs only the project
+	// toolchain, and the reverse holds too.
+	if err := os.RemoveAll(projectRoot); err != nil {
+		t.Fatal(err)
+	}
+	q := makePlan()
+	if err := EnsureTools(t.Context(), e, q, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if e.calls.Load() != 3 {
+		t.Fatalf("warm agent cache reinstalled: %d installs", e.calls.Load())
+	}
+	if len(q.AgentTools.BinPaths) != 1 || len(q.Tools.BinPaths) != 1 {
+		t.Fatalf("warm/cold bins: %v %v", q.AgentTools.BinPaths, q.Tools.BinPaths)
+	}
+}
+
+// binEngine answers a tool install by writing the bin-paths file the installer
+// would have produced, so launchEngine's wiring can be observed without mise.
+type binEngine struct{ installs atomic.Int32 }
+
+func (e *binEngine) Run(_ context.Context, p *plan.Plan, _ engine.Options) (int, error) {
+	if p.Phase != plan.PhaseSetup || len(p.Mounts) != 1 {
+		return 1, fmt.Errorf("not an install plan: %+v", p)
+	}
+	e.installs.Add(1)
+	return 0, os.WriteFile(filepath.Join(p.Mounts[0].Host, "bin-paths.txt"), []byte("bin\n"), 0o600)
+}
+
+// TestLaunchEngineInstallsAgentTools covers the plan that carries only the
+// operator's botfiles toolchain: launchEngine still installs it, mounts it
+// read-only, and puts its bin path on PATH.
+func TestLaunchEngineInstallsAgentTools(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "agent-tools", "linux-arm64", "k")
+	p := &plan.Plan{
+		Profile: "dev", Engine: "bwrap", Workspace: t.TempDir(), Workdir: t.TempDir(), Argv: []string{"poo"},
+		Network:    plan.Network{Policy: "host"},
+		AgentTools: &plan.ToolsPlan{Hash: "k", Target: "linux-arm64", CacheHost: root, CacheGuest: root, MiseTOML: []byte("[tools]\npoo = \"1\"\n"), Network: plan.Network{Policy: "host"}},
+	}
+	orig := newEngine
+	t.Cleanup(func() { newEngine = orig })
+	e := new(binEngine)
+	newEngine = func(string) (engine.Engine, error) { return e, nil }
+	if _, err := launchEngine(t.Context(), p, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if e.installs.Load() != 1 {
+		t.Fatalf("install count = %d, want 1", e.installs.Load())
+	}
+	if !slices.Equal(p.AgentTools.BinPaths, []string{root + "/bin"}) {
+		t.Fatalf("agent bin paths = %v", p.AgentTools.BinPaths)
+	}
+	if len(p.Mounts) != 1 || !p.Mounts[0].ReadOnly || p.Mounts[0].Guest != root {
+		t.Fatalf("mounts = %+v", p.Mounts)
+	}
+	cfg, err := runstage.BuildInitConfig(p, runstage.InitInput{User: initcfg.User{Name: "user", UID: 501, GID: 20, Home: "/home/user"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.ExtraPath, []string{root + "/bin"}) {
+		t.Fatalf("extra path = %v", cfg.ExtraPath)
+	}
+}

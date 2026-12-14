@@ -35,8 +35,7 @@ func ToolBinPaths(b []byte, guest string) ([]string, error) {
 	return bins, nil
 }
 
-func ToolNetwork(p *plan.Plan) (plan.Network, error) {
-	t := p.Tools
+func ToolNetwork(p *plan.Plan, t *plan.ToolsPlan) (plan.Network, error) {
 	net := p.Network
 	if p.Phase != plan.PhaseSetup && net.Policy != initcfg.PolicyHost {
 		if t.NetworkError != nil {

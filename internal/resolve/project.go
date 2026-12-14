@@ -2,10 +2,8 @@ package resolve
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"path/filepath"
-	"runtime"
 
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/plan"
@@ -69,36 +67,7 @@ func (r *Resolver) mergeProject(p *plan.Plan, prof *config.Profile, m *Merged, c
 		}
 		data = b.Bytes()
 	}
-	target := "linux-" + runtime.GOARCH
-	switch p.Engine {
-	case config.EngineSSH:
-		target = "linux-remote"
-	case "apple-container":
-		target = "linux-arm64"
-	case "bwrap":
-		target = runtime.GOOS + "-" + runtime.GOARCH
-	}
-	key := ToolsHash(target, data, c.MiseLock)
-	var host string
-	if p.Engine != config.EngineSSH {
-		host = filepath.Join(CacheRoot(r.Home), "tools", target, key)
-	}
-	guest := "/var/cache/paddock/tools"
-	if p.Engine == "bwrap" {
-		guest = host
-	}
-	t := &plan.ToolsPlan{Hash: key, Target: target, MiseTOML: data, MiseLock: c.MiseLock, CacheHost: host, CacheGuest: guest}
 	// An already installed toolchain doesn't need setup egress.
-	t.Network, t.NetworkError = network(prof, m, plan.PhaseSetup)
-	p.Tools = t
+	p.Tools = r.newToolsPlan(prof, m, p.Engine, toolsCacheSubdir, toolsGuestName, data, c.MiseLock)
 	return out, nil
-}
-
-func ToolsHash(target string, data, lock []byte) string {
-	h := sha256.New()
-	for _, part := range [][]byte{[]byte(target), data, lock} {
-		fmt.Fprintf(h, "%d\n", len(part))
-		h.Write(part)
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)[:8])
 }

@@ -20,27 +20,30 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
-	Boxery    *BoxeryPlan   `json:"boxery,omitempty"`
-	Remote    *RemotePlan   `json:"remote,omitempty"`
-	Instance  *InstancePlan `json:"instance,omitempty"`
-	Project   *ProjectPlan  `json:"project,omitempty"`
-	Tools     *ToolsPlan    `json:"tools,omitempty"`
-	Profile   string        `json:"profile"`
-	Spec      string        `json:"spec"`
-	SpecChain []string      `json:"spec_chain"`
-	Engine    string        `json:"engine"`
-	Phase     string        `json:"phase"` // PhaseRun or PhaseSetup
-	Workspace string        `json:"workspace"`
-	Workdir   string        `json:"workdir"`
-	Image     ImagePlan     `json:"image"`
-	Mounts    []Mount       `json:"mounts"`
-	Env       []EnvVar      `json:"env"`
-	Network   Network       `json:"network"`
-	Limits    Limits        `json:"limits"`
-	Claude    ClaudePlan    `json:"claude"`
-	Botfiles  *BotfilesPlan `json:"botfiles,omitempty"`
-	Setup     *SetupPlan    `json:"setup,omitempty"`
-	Argv      []string      `json:"argv"`
+	Boxery   *BoxeryPlan   `json:"boxery,omitempty"`
+	Remote   *RemotePlan   `json:"remote,omitempty"`
+	Instance *InstancePlan `json:"instance,omitempty"`
+	Project  *ProjectPlan  `json:"project,omitempty"`
+	Tools    *ToolsPlan    `json:"tools,omitempty"`
+	// AgentTools is the operator's botfiles mise toolchain. It caches apart
+	// from Tools, so a project's tool change never invalidates it.
+	AgentTools *ToolsPlan    `json:"agent_tools,omitempty"`
+	Profile    string        `json:"profile"`
+	Spec       string        `json:"spec"`
+	SpecChain  []string      `json:"spec_chain"`
+	Engine     string        `json:"engine"`
+	Phase      string        `json:"phase"` // PhaseRun or PhaseSetup
+	Workspace  string        `json:"workspace"`
+	Workdir    string        `json:"workdir"`
+	Image      ImagePlan     `json:"image"`
+	Mounts     []Mount       `json:"mounts"`
+	Env        []EnvVar      `json:"env"`
+	Network    Network       `json:"network"`
+	Limits     Limits        `json:"limits"`
+	Claude     ClaudePlan    `json:"claude"`
+	Botfiles   *BotfilesPlan `json:"botfiles,omitempty"`
+	Setup      *SetupPlan    `json:"setup,omitempty"`
+	Argv       []string      `json:"argv"`
 }
 
 type ExportSpec struct {
@@ -98,9 +101,17 @@ type InstancePlan struct {
 	Fingerprint      string `json:"fingerprint"`
 }
 
+// BotfilesPlan names the botfiles source and selection. Manifest is true when
+// the source resolved through botfiles.toml; Adapter is then the single
+// harness the plan names, kept so a one-harness plan reads the same as a
+// legacy one.
 type BotfilesPlan struct {
-	Source  string `json:"source"`
-	Adapter string `json:"adapter,omitempty"`
+	Source    string   `json:"source"`
+	Adapter   string   `json:"adapter,omitempty"`
+	Harnesses []string `json:"harnesses,omitempty"`
+	Variant   string   `json:"variant,omitempty"`
+	SkillSets []string `json:"skill_sets,omitempty"`
+	Manifest  bool     `json:"manifest,omitempty"`
 }
 
 type ProjectPlan struct {

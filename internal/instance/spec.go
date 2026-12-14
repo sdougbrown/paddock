@@ -42,6 +42,7 @@ type Spec struct {
 	CPUs                int               `json:"cpus"`
 	Memory              string            `json:"memory"`
 	ToolsHash           string            `json:"tools_hash"`
+	AgentToolsHash      string            `json:"agent_tools_hash"`
 }
 
 func SpecFromPlan(p *plan.Plan) Spec {
@@ -82,6 +83,9 @@ func SpecFromPlan(p *plan.Plan) Spec {
 	}
 	if p.Tools != nil {
 		s.ToolsHash = p.Tools.Hash
+	}
+	if p.AgentTools != nil {
+		s.AgentToolsHash = p.AgentTools.Hash
 	}
 	return s
 }
@@ -128,6 +132,9 @@ func (s Spec) Diff(o Spec) []string {
 	}
 	if s.ToolsHash != o.ToolsHash {
 		d = append(d, "tools")
+	}
+	if s.AgentToolsHash != o.AgentToolsHash {
+		d = append(d, "agent tools")
 	}
 	return d
 }

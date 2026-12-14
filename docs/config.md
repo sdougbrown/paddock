@@ -59,7 +59,10 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 | `claude.skills` | string; empty | Absolute or `~/` host **directory path**, inside a read-only mount: `mounts.readonly`, `context.readonly`, `workspace.readonly`, or a workspace with mode `"ro"`. Guest `~/.claude/skills` is a symlink to that same path. No symlink can intervene below the covering mount. Run phase only. |
 | `claude.agents` | string; empty | Same rules as `claude.skills`; links guest `~/.claude/agents`. |
 | `botfiles.source` | string; required in `[botfiles]` | Absolute or `~/` path to a portable Botfiles directory. Run phase only. |
-| `botfiles.adapter` | string; empty | Optional name under `harnesses/`. Override it with `paddock plan --adapter` or `paddock run --adapter`. |
+| `botfiles.adapter` | string; empty | Legacy single-harness selection: a name under `harnesses/` when the source has no `botfiles.toml`. Override it with `paddock plan --adapter` or `paddock run --adapter`. Mutually exclusive with `harnesses`. |
+| `botfiles.harnesses` | array of strings; `[]` | Harness names resolved through `botfiles.toml`, in declared order. A `--adapter` flag replaces the whole list for one run. Requires `botfiles.toml` at `source`. |
+| `botfiles.variant` | string; empty | `[variants.<name>]` applied last, overriding destinations and appending compose sources. Requires `botfiles.toml`. |
+| `botfiles.skill_sets` | array of strings; `[]` | Task-scoped narrowing: replaces every layer's skill-set list for this run. Requires `botfiles.toml`. |
 
 Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt/paddock`, `/run/paddock`, `/run/paddock-secrets`, or `/run/paddock-log`. The engine also reserves its transcript and managed user-settings mount paths. Do not assume a read-only mount makes other mounts read-only.
 
@@ -140,6 +143,24 @@ adapter = "poo"
 ```
 
 Paddock copies `shared/` and, if selected, `harnesses/<adapter>/` directly into the worker's private `$HOME` before running the command. No Python installer or source mount is needed. Source trees may contain only directories and regular files. Paths cannot overlap between the two trees or replace existing files, symlinks, or mounts in the worker's home. Directories and executable files use mode `0700`; other files use `0600`.
+
+### `botfiles.toml` manifests
+
+A source holding `botfiles.toml` resolves through the manifest instead, so one profile can install several harnesses, a work/personal variant, and a narrowed skill set:
+
+```toml
+[botfiles]
+source = "~/.botfiles"
+harnesses = ["poo", "claude", "opencode"]
+variant = "work"
+skill_sets = ["review"] # optional; replaces every layer's skill-set list
+```
+
+Paddock resolves `[shared]`, then the selected harnesses in order, then the variant, and copies the result into the worker's private `$HOME`. Composed JSON (`[[*.compose]]`) is rebuilt from its declared sources as a real file; `preserve_existing` and `local_overlay` are skipped, so workers get deterministic configs. Any load or resolve error — an unknown harness, variant, or skill set — fails the run rather than installing part of the selection.
+
+Variant, `skill_sets`, and multiple harnesses need `botfiles.toml`; without one, paddock keeps the `shared/` + `harnesses/<adapter>/` walk and refuses that selection.
+
+The manifest's `[tools]`, harness `tools`, and variant `tools` tables merge into a mise document that paddock installs into its own cache, `~/.cache/paddock/agent-tools/<target>/<hash>`, mounted read-only at `/var/cache/paddock/agent-tools` and prepended to `PATH`. That cache is separate from a project's `paddock.toml` toolchain, so changing a project's Node version never reinstalls `poo`, `claude`, or `opencode`. Remote engines skip the agent toolchain and install tools on the target host.
 
 ## Multiple workspaces
 

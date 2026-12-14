@@ -130,6 +130,20 @@ memory = "6G"
 		{"valid default_spec", "default_spec = \"owner/repo\"\n" + ok, "", nil},
 		{"botfiles source required", ok + "[botfiles]\n", "botfiles.source: required", nil},
 		{"botfiles adapter name", ok + "[botfiles]\nsource = \"~/botfiles\"\nadapter = \"../poo\"\n", "botfiles.adapter: invalid adapter name", nil},
+		{"botfiles harness and variant selection", ok + "[botfiles]\nsource = \"~/botfiles\"\nharnesses = [\"poo\", \"claude\"]\nvariant = \"work\"\nskill_sets = [\"review\"]\n", "", func(t *testing.T, p *Profile) {
+			b := p.Botfiles
+			if !slices.Equal(b.Harnesses, []string{"poo", "claude"}) || b.Variant != "work" || !slices.Equal(b.SkillSets, []string{"review"}) || b.Adapter != "" {
+				t.Fatalf("botfiles = %+v", b)
+			}
+		}},
+		{"botfiles adapter and harnesses", ok + "[botfiles]\nsource = \"~/botfiles\"\nadapter = \"poo\"\nharnesses = [\"claude\"]\n", "adapter and harnesses are mutually exclusive", nil},
+		{"botfiles harness name", ok + "[botfiles]\nsource = \"~/botfiles\"\nharnesses = [\"../poo\"]\n", "invalid harness name", nil},
+		{"botfiles freeform variant and skill sets", ok + "[botfiles]\nsource = \"~/botfiles\"\nvariant = \"work flow\"\nskill_sets = [\"code review\"]\n", "", func(t *testing.T, p *Profile) {
+			if p.Botfiles.Variant != "work flow" || !slices.Equal(p.Botfiles.SkillSets, []string{"code review"}) {
+				t.Fatalf("botfiles = %+v", p.Botfiles)
+			}
+		}},
+		{"botfiles empty skill set name", ok + "[botfiles]\nsource = \"~/botfiles\"\nskill_sets = [\"\"]\n", "empty skill set name", nil},
 		{"valid zero cpus", strings.Replace(ok, "cpus = 4", "cpus = 0", 1), "", func(t *testing.T, p *Profile) {
 			if p.Limits.CPUs != 0 {
 				t.Fatalf("limits.cpus = %d, want 0", p.Limits.CPUs)

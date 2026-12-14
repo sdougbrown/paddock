@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sdougbrown/botfiles"
+
 	"github.com/sdougbrown/paddock/internal/config"
 	"github.com/sdougbrown/paddock/internal/initcfg"
 	"github.com/sdougbrown/paddock/internal/plan"
@@ -162,18 +164,24 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 		p.Argv = append([]string{}, p.Setup.Command...)
 	default:
 		if prof.Botfiles != nil {
-			if p.Botfiles, err = r.botfiles(prof.Botfiles, o.Adapter); err != nil {
+			if p.Botfiles, p.AgentTools, err = r.botfiles(prof, merged, p.Engine, o.Adapter); err != nil {
 				return nil, err
 			}
 		}
 		p.Argv = append([]string{}, o.Argv...)
 	}
-	if p.Tools != nil {
+	for _, t := range []*plan.ToolsPlan{p.Tools, p.AgentTools} {
+		if t == nil {
+			continue
+		}
 		for _, mount := range p.Mounts {
-			if pathsOverlap(p.Tools.CacheGuest, mount.Guest) {
-				return nil, fmt.Errorf("tool cache %q overlaps mount at %q", p.Tools.CacheGuest, mount.Guest)
+			if pathsOverlap(t.CacheGuest, mount.Guest) {
+				return nil, fmt.Errorf("tool cache %q overlaps mount at %q", t.CacheGuest, mount.Guest)
 			}
 		}
+	}
+	if p.Tools != nil && p.AgentTools != nil && pathsOverlap(p.Tools.CacheGuest, p.AgentTools.CacheGuest) {
+		return nil, fmt.Errorf("agent tool cache %q overlaps tool cache %q", p.AgentTools.CacheGuest, p.Tools.CacheGuest)
 	}
 	if o.Instance != "" {
 		if err := resolveInstance(p, o.Instance, prof.Instance); err != nil {
@@ -183,17 +191,36 @@ func (r *Resolver) Resolve(o Options) (*plan.Plan, error) {
 	return p, nil
 }
 
-func (r *Resolver) botfiles(b *config.ProfileBotfiles, adapter string) (*plan.BotfilesPlan, error) {
+// botfiles resolves the profile's botfiles selection into a BotfilesPlan and,
+// in manifest mode, the agent toolchain the selection installs.
+//
+// A source holding botfiles.toml resolves through the manifest and, off a
+// remote engine, contributes the merged mise tools as a second tool cache. A
+// source without one keeps the legacy shared/ + harnesses/<adapter>/ walk, and
+// fails closed on any selection the walk cannot express.
+func (r *Resolver) botfiles(prof *config.Profile, m *Merged, engine, adapter string) (*plan.BotfilesPlan, *plan.ToolsPlan, error) {
+	b := prof.Botfiles
 	source, err := ExpandHome(b.Source, r.Home)
 	if err != nil {
-		return nil, fmt.Errorf("botfiles.source: %w", err)
+		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
 	}
 	source, err = filepath.EvalSymlinks(source)
 	if err != nil {
-		return nil, fmt.Errorf("botfiles.source: %w", err)
+		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
 	}
-	if adapter == "" {
-		adapter = b.Adapter
+	harnesses := botfilesHarnesses(b, adapter)
+	if _, err := os.Stat(filepath.Join(source, botfiles.ManifestName)); err == nil {
+		return r.botfilesManifest(prof, m, engine, source, harnesses)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
+	}
+	if b.Variant != "" || len(b.SkillSets) > 0 || len(harnesses) > 1 {
+		return nil, nil, errors.New("botfiles.toml is required for variant, skill_sets, or multiple harnesses")
+	}
+	if len(harnesses) == 1 {
+		adapter = harnesses[0]
+	} else {
+		adapter = ""
 	}
 	dirs := []string{source, filepath.Join(source, "shared")}
 	if adapter != "" {
@@ -202,13 +229,52 @@ func (r *Resolver) botfiles(b *config.ProfileBotfiles, adapter string) (*plan.Bo
 	for _, dir := range dirs {
 		st, err := os.Lstat(dir)
 		if err != nil {
-			return nil, fmt.Errorf("botfiles.source: %w", err)
+			return nil, nil, fmt.Errorf("botfiles.source: %w", err)
 		}
 		if !st.IsDir() {
-			return nil, fmt.Errorf("botfiles.source: %s must be a directory, not a symlink or file", dir)
+			return nil, nil, fmt.Errorf("botfiles.source: %s must be a directory, not a symlink or file", dir)
 		}
 	}
-	return &plan.BotfilesPlan{Source: source, Adapter: adapter}, nil
+	return &plan.BotfilesPlan{Source: source, Adapter: adapter}, nil, nil
+}
+
+// botfilesHarnesses is the effective harness selection: --adapter overrides
+// the profile, else harnesses, else the legacy adapter.
+func botfilesHarnesses(b *config.ProfileBotfiles, adapter string) []string {
+	switch {
+	case adapter != "":
+		return []string{adapter}
+	case len(b.Harnesses) > 0:
+		return slices.Clone(b.Harnesses)
+	case b.Adapter != "":
+		return []string{b.Adapter}
+	}
+	return nil
+}
+
+// botfilesManifest resolves the selection through botfiles.toml. Any load or
+// resolve error fails closed: a manifest that names a missing harness, variant,
+// or skill set is an operator error, not a partial install.
+func (r *Resolver) botfilesManifest(prof *config.Profile, m *Merged, engine, source string, harnesses []string) (*plan.BotfilesPlan, *plan.ToolsPlan, error) {
+	b := prof.Botfiles
+	manifest, err := botfiles.Load(source)
+	if err != nil {
+		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
+	}
+	res, err := manifest.Resolve(botfiles.Select{Harnesses: harnesses, Variant: b.Variant, SkillSetsOverride: b.SkillSets})
+	if err != nil {
+		return nil, nil, fmt.Errorf("botfiles.source: %w", err)
+	}
+	out := &plan.BotfilesPlan{Source: source, Harnesses: slices.Clone(harnesses), Variant: b.Variant, SkillSets: slices.Clone(b.SkillSets), Manifest: true}
+	// A single harness still reads as the legacy adapter, so downstream code
+	// and operators see one field for "which harness" when there is only one.
+	if len(harnesses) == 1 {
+		out.Adapter = harnesses[0]
+	}
+	if miseTOML := res.MiseTOML(); len(miseTOML) > 0 && !config.IsRemoteEngine(engine) {
+		return out, r.newToolsPlan(prof, m, engine, agentToolsSubdir, agentToolsGuest, miseTOML), nil
+	}
+	return out, nil, nil
 }
 
 // engine resolves the effective engine: --engine, else the profile's

@@ -82,7 +82,7 @@ func launchEngine(ctx context.Context, p *plan.Plan, stderr io.Writer) (engine.E
 	if err != nil {
 		return nil, err
 	}
-	if p.Tools != nil && !config.IsRemoteEngine(p.Engine) {
+	if (p.Tools != nil || p.AgentTools != nil) && !config.IsRemoteEngine(p.Engine) {
 		if err := EnsureTools(ctx, eng, p, stderr); err != nil {
 			return nil, err
 		}

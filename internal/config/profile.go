@@ -15,6 +15,7 @@ import (
 
 // Profile is a role profile: what a command may access.
 type Profile struct {
+	Boxery       *ProfileBoxery            `toml:"boxery"`
 	Remote       *ProfileRemote            `toml:"remote"`
 	Instance     ProfileInstance           `toml:"instance"`
 	ProjectTrust string                    `toml:"project_trust"`
@@ -96,13 +97,14 @@ const (
 	EngineDocker         = "docker"
 	EngineBwrap          = "bwrap"
 	EngineAuto           = "auto"
+	EngineBoxery         = "boxery"
 	EngineSSH            = "ssh"
 )
 
 // engines lists the concrete engine names.
-var engines = []string{EngineAppleContainer, EnginePodman, EngineDocker, EngineBwrap, EngineSSH}
+var engines = []string{EngineAppleContainer, EnginePodman, EngineDocker, EngineBwrap, EngineSSH, EngineBoxery}
 
-func IsRemoteEngine(name string) bool { return name == EngineSSH }
+func IsRemoteEngine(name string) bool { return name == EngineSSH || name == EngineBoxery }
 
 // Engines returns the concrete engine names, not including EngineAuto.
 func Engines() []string { return slices.Clone(engines) }
@@ -126,16 +128,40 @@ type ProfileRemote struct {
 	SSHOptions   []string `toml:"ssh_options"`
 }
 
+type ProfileBoxery struct {
+	Host        string `toml:"host"`
+	TTL         string `toml:"ttl"`
+	Wait        string `toml:"wait"`
+	WorkdirRoot string `toml:"workdir_root"`
+}
+
 func (p *Profile) validate() error {
+	invalid := func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) }
+	badRoot := func(s string) bool {
+		return s != "" && (!strings.HasPrefix(s, "/") || slices.Contains(strings.Split(s, "/"), "..") || strings.Contains(s, ":") || strings.IndexFunc(s, invalid) >= 0)
+	}
+	if b := p.Boxery; b != nil {
+		if strings.HasPrefix(b.Host, "-") || strings.IndexFunc(b.Host, invalid) >= 0 {
+			return fmt.Errorf("boxery.host must not start with - or contain whitespace")
+		}
+		if d, err := time.ParseDuration(b.TTL); b.TTL != "" && (err != nil || d < time.Minute || d > 8*time.Hour) {
+			return fmt.Errorf("boxery.ttl must be a duration between 1m and 8h")
+		}
+		if d, err := time.ParseDuration(b.Wait); b.Wait != "" && (err != nil || d < 0) {
+			return fmt.Errorf("boxery.wait must be a nonnegative duration")
+		}
+		if badRoot(b.WorkdirRoot) {
+			return fmt.Errorf("boxery.workdir_root must be absolute without traversal, colon or whitespace")
+		}
+	}
 	if r := p.Remote; r != nil {
-		invalid := func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) }
 		if r.Host == "" || strings.HasPrefix(r.Host, "-") || strings.IndexFunc(r.Host, invalid) >= 0 {
 			return fmt.Errorf("[remote] host is required and must not start with - or contain whitespace")
 		}
 		if r.Port < 0 || r.Port > 65535 {
 			return fmt.Errorf("remote.port must be between 0 and 65535")
 		}
-		if s := r.WorkdirRoot; s != "" && (!strings.HasPrefix(s, "/") || slices.Contains(strings.Split(s, "/"), "..") || strings.Contains(s, ":") || strings.IndexFunc(s, invalid) >= 0) {
+		if badRoot(r.WorkdirRoot) {
 			return fmt.Errorf("remote.workdir_root must be absolute without traversal, colon or whitespace")
 		}
 		for _, opt := range r.SSHOptions {
@@ -243,10 +269,10 @@ func validateSetNames(key string, names []string) error {
 // allowlist and on limits. The config layer and the engine's own Run both
 // call it, covering plans built outside resolve.
 func CheckEngineCapabilities(engine, policy string, limits Limits) error {
-	if engine == EngineSSH && policy != "" && policy != initcfg.PolicyHost {
-		return fmt.Errorf("ssh supports only network.policy = host")
+	if IsRemoteEngine(engine) && policy != "" && policy != initcfg.PolicyHost {
+		return fmt.Errorf("%s supports only network.policy = host", engine)
 	}
-	if engine != EngineBwrap && engine != EngineSSH {
+	if engine != EngineBwrap && !IsRemoteEngine(engine) {
 		return nil
 	}
 	if policy == initcfg.PolicyAllowlist {

@@ -13,6 +13,20 @@ import (
 	"github.com/sdougbrown/paddock/internal/plan"
 )
 
+func RunExports(ctx context.Context, tr Transport, ws, patch string, exports []plan.ExportSpec) error {
+	if dest := patch; dest != "" {
+		if err := ExportPatch(ctx, tr, ws, dest); err != nil {
+			return fmt.Errorf("export patch: %w", err)
+		}
+	}
+	for _, x := range exports {
+		if err := ExportPath(ctx, tr, ws, x.RemoteRel, x.LocalPath); err != nil {
+			return fmt.Errorf("export %s: %w", x.RemoteRel, err)
+		}
+	}
+	return nil
+}
+
 func ExportPatch(ctx context.Context, tr Transport, ws, dest string) error {
 	dir := filepath.Dir(dest)
 	if err := os.MkdirAll(dir, 0700); err != nil {

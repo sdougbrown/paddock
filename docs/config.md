@@ -41,7 +41,7 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 
 | Key | Type and default | Validation and effect |
 | --- | --- | --- |
-| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"docker"`, `"bwrap"`, `"ssh"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
+| `engine` | string; `"auto"` | `"apple-container"`, `"podman"`, `"docker"`, `"bwrap"`, `"ssh"`, `"boxery"`, or `"auto"`. Empty or `"auto"` resolves at run time: `--engine` wins, then `PADDOCK_ENGINE`, then the OS default (`apple-container` on macOS, `podman` on Linux). A concrete value pins the engine on every host; `--engine` overrides it for one command. Bubblewrap uses host tools and supports only `host` and `none` network policies and no resource limits, whatever way it is selected. |
 | `default_spec` | string; empty | Valid spec reference. Used only after origin selection fails. |
 | `workspace.mode` | string; `"ro"` | `"ro"` or `"rw"`. Mounts the workspace at the same path in the guest, read-only or read-write in both phases. Setup requires `"rw"`. |
 | `workspace.readonly` | array of strings; `[]` | Relative paths inside the workspace. Each must resolve to an existing directory inside it, including after symlink resolution. Mounts each at its host path read-only, even when the workspace is writable. |
@@ -49,7 +49,7 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 | `workspaces.<name>.mode` | string; `"ro"` | `"ro"` or `"rw"`, independent of the primary workspace. |
 | `workspaces.<name>.readonly` | array of strings; `[]` | Same rules as `workspace.readonly`, relative to this named root. |
 | `mounts.readonly` | array of strings; `[]` | Absolute host paths or `~/` paths. Mounts each read-only at the same guest path. A path cannot equal or contain any mounted workspace. |
-| `network.policy` | string; `"none"` (`"host"` for SSH) | `"allowlist"`, `"none"`, or `"host"`; see below. |
+| `network.policy` | string; `"none"` (`"host"` for SSH and Boxery) | `"allowlist"`, `"none"`, or `"host"`; see below. |
 | `network.run` | array of strings; `[]` | Names of spec egress sets for the run phase. With `allowlist`, at least one set and at least one resulting host are required. |
 | `network.setup` | array of strings; `[]` | Names of spec egress sets for setup, subject to the same allowlist requirements. |
 | `env.<NAME>` | string; absent | Literal, `file:<absolute-or-~/path>`, or `env:<host-variable>`. See [Environment](#environment). |
@@ -62,6 +62,24 @@ All defaults below apply when the key is omitted. `engine` is required unless th
 | `botfiles.adapter` | string; empty | Optional name under `harnesses/`. Override it with `paddock plan --adapter` or `paddock run --adapter`. |
 
 Mount paths cannot contain `:` or target paddock-managed guest paths under `/opt/paddock`, `/run/paddock`, `/run/paddock-secrets`, or `/run/paddock-log`. The engine also reserves its transcript and managed user-settings mount paths. Do not assume a read-only mount makes other mounts read-only.
+
+## Boxery runs
+
+Install the Boxery CLI and configure a VM pool. Only the engine setting is required:
+
+```toml
+engine = "boxery"
+
+[boxery]
+host = "pool" # omit to use the Boxery default host
+ttl = "30m"   # 1m to 8h
+wait = "60s"  # 0 to fail immediately if the pool is busy
+workdir_root = "/tmp/paddock-remote"
+```
+
+Durations are passed in whole seconds. The VM needs the same tools as an SSH host and uses its own network (host policy only). No local CPU or memory limits, setup, verify, named workspaces or extra mounts. Boxery manages the lease's SSH key.
+
+Sync is one-way. Request `--export-patch changes.patch` or `--export out:./artifacts` before the VM resets on release. A shared instance leases one VM and syncs once. Each active worker renews the lease every third of its TTL. Idle instances do not renew: keep `idle_ttl` well below the lease TTL or leave it zero to release on last exit.
 
 ## SSH runs
 

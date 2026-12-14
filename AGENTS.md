@@ -45,6 +45,8 @@ Agent-specific behavior (what to run, which prompt, which skills) belongs to the
   `--security-opt label=disable` for SELinux hosts and explicit `Sudo` for legacy rootful access
 - `internal/engine/docker`: the Docker engine for standard Docker hosts; the same shared
   machinery as podman, with Docker's own defaults instead of Podman's user-namespace flags
+- `internal/remote`: shared SSH and Boxery snapshot, instance coordination, worker supervision and exports.
+- `internal/engine/boxery`: pool leases and Boxery SSH transport. Export before release resets the VM.
 - `internal/engine/bwrap`: the bubblewrap engine, tier-0 same-user isolation: no image, no
   paddock-init, host or none egress only
 - `internal/runstage`: the host-side run staging both engines share: run directories, mounts,

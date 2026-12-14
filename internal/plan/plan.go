@@ -20,6 +20,7 @@ const (
 
 // Plan is the output of resolve and the input of engines.
 type Plan struct {
+	Boxery    *BoxeryPlan   `json:"boxery,omitempty"`
 	Remote    *RemotePlan   `json:"remote,omitempty"`
 	Instance  *InstancePlan `json:"instance,omitempty"`
 	Project   *ProjectPlan  `json:"project,omitempty"`
@@ -49,6 +50,15 @@ type ExportSpec struct {
 
 func ValidExportPath(s string) bool {
 	return filepath.IsLocal(s) && filepath.Clean(s) != "." && !slices.Contains(strings.Split(s, "/"), "..") && !strings.ContainsRune(s, 0)
+}
+
+type BoxeryPlan struct {
+	Host        string       `json:"host,omitempty"`
+	TTLSeconds  int          `json:"ttl_seconds"`
+	WaitSeconds int          `json:"wait_seconds"`
+	WorkdirRoot string       `json:"workdir_root"`
+	ExportPatch string       `json:"export_patch,omitempty"`
+	Exports     []ExportSpec `json:"exports,omitempty"`
 }
 
 type RemotePlan struct {

@@ -1,5 +1,9 @@
 # Security
 
+## Boxery trust boundary
+
+Trust the pool operator and VM image with the same checkout, credentials and network access as an SSH host. The VM isolates leases, not workers sharing one instance. Boxery fences the lease and resets the VM on release. Sync is one-way; explicit exports run before release and remain untrusted. If paddock dies or cannot release, cleanup depends on Boxery lease expiry. Do not reuse a VM name manually under the same Boxery account while paddock holds instance state: the CLI addresses renewals and releases by name.
+
 ## SSH trust boundary
 
 `engine = "ssh"` is remote execution, not sandbox isolation. Use a dedicated, trusted account and a workdir root protected from other users. Workers have that account's filesystem and network privileges. Separate homes and read-only checkout modes prevent accidental writes, not attacks by the same uid. The host receives Git history, local edits, non-ignored untracked files (the entire tree outside a Git root with HEAD), staged home files and selected credentials. A disconnect or force-kill can leave remote processes and data behind. Treat exports as untrusted, choose a separate local destination, and review patches before applying them. Only the operator should control SSH options, which may execute local commands.

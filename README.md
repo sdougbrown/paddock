@@ -18,6 +18,20 @@ The fixture profile mounts the `repo` subdirectory read-only. The command prints
 
 ## Install
 
+### Homebrew (macOS)
+
+```sh
+brew install sdougbrown/tap/paddock
+```
+
+### mise (macOS)
+
+```sh
+mise use -g github:sdougbrown/paddock
+```
+
+### GitHub Releases
+
 Download the latest release archive and extract it into a directory on `PATH`:
 
 ```sh

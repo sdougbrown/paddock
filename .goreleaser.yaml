@@ -44,3 +44,24 @@ changelog:
 release:
   draft: false
   prerelease: false
+
+homebrew_casks:
+  - name: paddock
+    directory: Casks
+    homepage: https://github.com/sdougbrown/paddock
+    description: "Sandbox one command with mounts, limits, and network rules"
+    binaries:
+      - paddock
+      - paddock-init
+    repository:
+      owner: sdougbrown
+      name: homebrew-tap
+      branch: main
+      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
+    skip_upload: '{{ if not (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") }}true{{ else }}auto{{ end }}'
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/paddock"]
+          end
